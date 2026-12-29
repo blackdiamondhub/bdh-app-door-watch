@@ -99,8 +99,12 @@ step("admin chooses the garage door")
 page = poll("the app's Choose doors page", lambda: (lambda r: r.status_code == 200 and r)(
     admin.get(APP_URL + f"/{APP}/settings/doors/", timeout=30)), 120, 3)
 assert GARAGE in page.text, "the fake HA's garage door isn't offered"
+# Post what the page's form posts: a page that loaded the list carries loaded=1,
+# and the app refuses a save without it (so an error page can't wipe the doors).
+loaded = re.search(r'<input type="hidden" name="loaded" value="([^"]+)"', page.text)
+assert loaded, "the Choose doors page has no loaded list to save"
 r = admin.post(APP_URL + f"/{APP}/settings/doors/", data={
-    "csrfmiddlewaretoken": form_token(page.text), "chosen": json.dumps([GARAGE])},
+    "csrfmiddlewaretoken": form_token(page.text), "loaded": loaded.group(1), "chosen": json.dumps([GARAGE])},
     headers={"Referer": APP_URL + f"/{APP}/settings/doors/"}, allow_redirects=False, timeout=30)
 assert r.status_code == 302, (r.status_code, r.text[:500])
 

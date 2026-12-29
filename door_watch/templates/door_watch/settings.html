@@ -27,9 +27,6 @@
     .dw-savebar .sp { flex: 1; }
     .dw-test { margin: 0 22px 18px; display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; }
     .dw-test output { color: var(--mut); font-size: 14.5px; line-height: 1.4; }
-    .dw-test output b { display: block; font-weight: 600; }
-    .dw-test output.ok b { color: var(--ok); }
-    .dw-test output.bad b { color: var(--red); }
     .dw-test .hst-btn.ok { color: var(--ok); box-shadow: inset 0 0 0 1px var(--ok); background: rgba(127,216,164,.10); }
     .dw-test .hst-btn.bad { color: var(--red); box-shadow: inset 0 0 0 1px var(--red); background: rgba(255,154,154,.10); }
     /* Minute and volume boxes: typed, never spun (inputmode stays numeric). */
@@ -161,7 +158,7 @@
     {# One save bar: the hub's floating bar in the hub; this one when the app serves the page itself. #}
     <div class="dw-savebar">
         <span class="dw-sum" aria-live="polite"></span>
-        <a class="hst-btn ghost" href="{% url 'door_watch_settings' %}" hidden>Cancel</a>
+        <a class="hst-btn ghost" href="{% url 'door_watch_settings' %}" hidden>Discard</a>
         <button type="submit" class="hst-btn" data-save disabled>Save</button>
     </div>
 </form>
@@ -179,15 +176,17 @@
             btn.textContent = mark + label;
             btn.classList.toggle('ok', ok);
             btn.classList.toggle('bad', !ok);
+            // The button and the toast carry the result; the line beside the
+            // button only adds the detail ("It's offline. Played on Lodge screen.").
             out.className = ok ? 'ok' : 'bad';
-            out.innerHTML = '';
-            var b = document.createElement('b'); b.textContent = mark + label; out.appendChild(b);
-            if (sub) out.appendChild(document.createTextNode(sub));
+            out.textContent = ok ? '' : (sub || '');
             if (window.bdh && bdh.toast) bdh.toast(label + (sub ? '. ' + sub : ''), ok ? 'success' : 'error');
             clearTimeout(reset);
+            // Back to "Play the night chime" like the Close hold: 4 s after a
+            // success, 9 s after a failure.
             reset = setTimeout(function () {
                 btn.textContent = idle; btn.classList.remove('ok', 'bad'); btn.disabled = false;
-            }, 4000);
+            }, ok ? 4000 : 9000);
         }
         btn.addEventListener('click', function () {
             btn.disabled = true;

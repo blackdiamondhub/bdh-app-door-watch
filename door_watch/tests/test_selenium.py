@@ -337,6 +337,46 @@ class Browser(Hub, StaticLiveServerTestCase):
     def test_hold_outcome_not_moved_390(self):
         self._hold_not_moved(390, 844, reset=True)
 
+    def _hold_reversed(self, w, h):
+        """It starts down, then goes back up: the failure stays as the line
+        under the hold through the reversal, a reload and the door fully open."""
+        from selenium.webdriver.support.ui import WebDriverWait
+
+        self.open_doors(GARAGE, minutes=0)
+        self.size(w, h)
+        self.driver.get(self.live_server_url + reverse("door_watch_index"))
+        self.see("since 12:00 PM")
+        self.hold()
+        self.until(lambda d: len(self.service_calls) == 1, "the close call")
+        self.ha[GARAGE] = "closing"
+        self.tick(seconds=2)
+        self.ha[GARAGE] = "opening"
+        self.tick(seconds=1)
+        self.until(lambda d: "It went back up." in self.css(".dw-hold").text, "the short line on the hold")
+        WebDriverWait(self.driver, 20).until(lambda d: self.css(".dw-msg").is_displayed()
+                                             and "went back up" in self.css(".dw-msg").text)
+        self.assertEqual(self.css(".dw-msg b").text, "Not closed \u00b7 12:00 PM")
+        self.assertEqual(self.css(".dw-msg span").text, "The door stopped and went back up.")
+        self.assertTrue(self.css(".dw-hold").get_attribute("disabled"), "Close waits while it goes up")
+        self.check("app-reversed-opening", w)
+        self.ha[GARAGE] = "open"
+        self.tick(seconds=15)
+        self.until(lambda d: not self.css(".dw-hold").get_attribute("disabled"), "Close back once open")
+        self.assertEqual(self.css(".dw-msg span").text, "The door stopped and went back up.")
+        # A reload keeps the line, without replaying the red.
+        self.tick(seconds=30)
+        self.driver.get(self.live_server_url + reverse("door_watch_index"))
+        self.until(lambda d: self.css(".dw-msg").is_displayed(), "the line after a reload")
+        self.assertEqual(self.css(".dw-msg b").text, "Not closed \u00b7 12:00 PM")
+        self.assertIn("Close garage door", self.css(".dw-hold").text)
+        self.check("app-reversed-reload", w)
+
+    def test_hold_outcome_reversed_1920(self):
+        self._hold_reversed(1920, 1080)
+
+    def test_hold_outcome_reversed_390(self):
+        self._hold_reversed(390, 844)
+
     # --- the pop-up -----------------------------------------------------------------
 
     def test_popup_one_door(self):
@@ -521,7 +561,7 @@ class Browser(Hub, StaticLiveServerTestCase):
         self.driver.get(self.live_server_url + reverse("door_watch_settings"))
         self.jsclick("#dw-test")
         self.until(lambda d: self.css("#dw-test").text == "\u2713 Played on 2 wall screens", "the result on the button")
-        self.assertIn("\u2713 Played on 2 wall screens", self.css("#dw-test-out").text)
+        self.assertEqual(self.css("#dw-test-out").text, "", "success: the button and the toast say it")
         self.until(lambda d: "Played on 2 wall screens" in self.js(
             "return Array.from(document.querySelectorAll('.bdh-toast')).map(function (t) { return t.textContent; }).join('|')"),
             "the toast")
@@ -534,8 +574,10 @@ class Browser(Hub, StaticLiveServerTestCase):
         self.until(lambda d: self.css("#dw-test").is_enabled(), "the button back")
         self.jsclick("#dw-test")
         self.until(lambda d: self.css("#dw-test").text == "\u2715 Not played on Mud room screen", "the offline result")
-        self.assertIn("It's offline.", self.css("#dw-test-out").text)
+        self.assertEqual(self.css("#dw-test-out").text, "It's offline. Played on Lodge screen.", "only the detail")
         self.check("settings-test-sound-offline", 1920)
+        from selenium.webdriver.support.ui import WebDriverWait
+        WebDriverWait(self.driver, 15).until(lambda d: self.css("#dw-test").text == "Play the night chime")
 
     # --- choose doors -----------------------------------------------------------------
 

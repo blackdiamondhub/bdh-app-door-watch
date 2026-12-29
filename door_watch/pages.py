@@ -83,6 +83,10 @@ def _door_row(d, states, read_at, stale, approved, now, admin):
     row = {"entity_id": d.entity_id, "name": d.shown_as, "kind": d.kind, "state": c, "raw": raw,
            "alerting": bool(op and op.alerts_sent), "hold": None, "note": None,
            "attempt": for_viewer(attempt.as_dict(), admin) if attempt else None}
+    if row["attempt"] is not None and attempt.done_at is not None:
+        # Seconds since the result, by the hub's clock: a page loaded later
+        # shows an old failure as the line under the hold, without the red.
+        row["attempt"]["age_s"] = max(0, int((now - attempt.done_at).total_seconds()))
     known = op is None or op.opened_known
     if c == doors.UNKNOWN:
         seen_at = doors.cache.last_known.get(d.entity_id)

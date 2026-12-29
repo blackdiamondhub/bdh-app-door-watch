@@ -97,6 +97,19 @@ class Opening(models.Model):
         return self.closed_at is None and self.alerts_sent > 0
 
 
+class CloseResult(models.Model):
+    """A failed Close, kept until the door closes or Close is held again, so
+    an app restart doesn't drop its line. A successful one isn't kept here."""
+
+    entity_id = models.CharField(max_length=255, unique=True)
+    state = models.CharField(max_length=16)
+    started = models.DateTimeField()
+    done_at = models.DateTimeField()
+
+    def __str__(self):
+        return f"{self.entity_id} {self.state}"
+
+
 class Prefs(models.Model):
     """App-wide settings (one row)."""
 

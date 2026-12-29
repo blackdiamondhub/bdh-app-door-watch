@@ -104,17 +104,46 @@ class Attempt:
 
 _lock = threading.Lock()
 _attempts = {}
+_loaded = False
 
 
 def reset():
+    global _loaded
     with _lock:
         _attempts.clear()
+        _loaded = False
+
+
+def _failed(state):
+    return MESSAGES.get(state, ("",))[0] == "err"
+
+
+def _load():
+    """Failed Closes kept in /data, back in memory after a restart (lock held)."""
+    global _loaded
+    if _loaded:
+        return
+    from .models import CloseResult
+
+    for r in CloseResult.objects.all():
+        if r.entity_id not in _attempts and _failed(r.state):
+            _attempts[r.entity_id] = Attempt(eid=r.entity_id, started=r.started, state=r.state, done_at=r.done_at)
+    _loaded = True
+
+
+def _forget(eid):
+    """Drop the door's kept failure (lock held): it closed, or Close was held again."""
+    from .models import CloseResult
+
+    CloseResult.objects.filter(entity_id=eid).delete()
 
 
 def current(eid, now=None):
-    """The door's attempt to show, or None (results are kept :data:`KEEP_S`)."""
+    """The door's attempt to show, or None (results are kept :data:`KEEP_S`;
+    a failed one until the door closes or Close is held again)."""
     now = now or clock.now()
     with _lock:
+        _load()
         a = _attempts.get(eid)
         if a is None:
             return None
@@ -131,8 +160,13 @@ def any_active():
 
 
 def _end(a, state, now):
+    from .models import CloseResult
+
     a.state = state
     a.done_at = now
+    if _failed(state):
+        CloseResult.objects.update_or_create(entity_id=a.eid, defaults={
+            "state": state, "started": a.started, "done_at": now})
 
 
 class Refused(Exception):
@@ -158,11 +192,14 @@ def request(eid, now=None):
         raise Refused("not_watched", 409, "Not available", "Door Alerts isn't watching this door.")
     # Reserve first, so overlapping presses share one attempt.
     with _lock:
+        _load()
         a = _attempts.get(eid)
         if a is not None and a.active:
             return a.as_dict(), False
         a = Attempt(eid=eid, started=now)
         _attempts[eid] = a
+        # Held again: the last failure's line goes.
+        _forget(eid)
     try:
         _check(eid)
     except Refused:
@@ -240,6 +277,7 @@ def watch(states, now):
     from .models import Door
 
     with _lock:
+        _load()
         if states is not None:
             # A "✓ Closed" result is about that close only: once a fresh read
             # shows the door moving or open again, it goes, so the page shows
@@ -249,8 +287,10 @@ def watch(states, now):
                 if a.state == CLOSED and raw in ("opening", "open", "closing"):
                     del _attempts[eid]
                 elif not a.active and a.state != CLOSED and raw == "closed":
-                    # A failed Close's line goes once the door is closed.
+                    # A failed Close's line goes once the door is closed;
+                    # nothing else clears it (a reversal, a reload, a restart).
                     del _attempts[eid]
+                    _forget(eid)
         waiting = [a for a in _attempts.values() if a.state == WAITING]
     if not waiting:
         return

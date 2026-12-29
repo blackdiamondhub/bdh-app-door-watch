@@ -291,6 +291,58 @@ class Answers(CloseBase, TestCase):
         self.watch(1)
         self.assertIsNone(closer.current(GARAGE, self.now), "cleared once the door is closed")
 
+    def test_a_failed_close_survives_the_door_reversing_a_reload_and_a_restart(self):
+        from door_watch.models import CloseResult
+
+        self.press()
+        self.ha[GARAGE] = "closing"
+        self.watch(3)
+        # It stops and goes back up: REVERSED, with the obstruction sensor clear.
+        self.ha[GARAGE] = "opening"
+        self.watch(1)
+        self.assertEqual(closer.current(GARAGE, self.now).state, closer.REVERSED)
+        row = self.row()
+        self.assertEqual((row["attempt"]["state"], row["attempt"]["label"], row["attempt"]["sub"]),
+                         (closer.REVERSED, "Not closed", "The door stopped and went back up."))
+        self.assertEqual(row["attempt"]["done_hm"], "12:00 PM")
+        self.assertEqual((row["hold"]["enabled"], row["hold"]["label"]), (False, "Opening"),
+                         "Close waits while it goes up; the failure stays as the line")
+        self.ha[GARAGE] = "open"
+        # Fully open again, and polled on well past the time a result is kept.
+        self.watch(closer.KEEP_S * 3, step=5)
+        row = self.row()
+        self.assertEqual(row["attempt"]["state"], closer.REVERSED, "a reload still shows it")
+        self.assertGreaterEqual(row["attempt"]["age_s"], closer.KEEP_S * 3, "old: the page skips the red")
+        self.assertTrue(row["hold"]["enabled"])
+        # The app restarts: memory is gone, /data isn't.
+        closer.reset()
+        self.assertEqual(CloseResult.objects.get(entity_id=GARAGE).state, closer.REVERSED)
+        self.assertEqual(self.row()["attempt"]["state"], closer.REVERSED, "kept across an app restart")
+        # Held again: the old line goes with the new attempt.
+        self.assertEqual(self.press()[0], 200)
+        self.assertFalse(CloseResult.objects.exists())
+        self.assertEqual(self.row()["attempt"]["state"], closer.WAITING)
+
+    def test_a_kept_failure_goes_once_the_door_closes_even_after_a_restart(self):
+        from door_watch.models import CloseResult
+
+        self.press()
+        self.watch(closer.NO_MOVE_S + 2)
+        closer.reset()
+        self.ha[GARAGE] = "closed"
+        self.watch(1)
+        self.assertIsNone(closer.current(GARAGE, self.now))
+        self.assertFalse(CloseResult.objects.exists())
+
+    def test_a_successful_close_is_not_kept_in_data(self):
+        from door_watch.models import CloseResult
+
+        self.press()
+        self.ha[GARAGE] = "closed"
+        self.watch(1)
+        self.assertEqual(closer.current(GARAGE, self.now).state, closer.CLOSED)
+        self.assertFalse(CloseResult.objects.exists(), "only failures outlive a restart")
+
     def test_hold_wording_is_short_and_the_line_under_is_full(self):
         cases = {closer.NOT_MOVED: ("Use the button in the garage.",
                                     "The door didn't move. Use the button in the garage."),

@@ -102,7 +102,8 @@ class AppMode(ts.Browser):
             gap = self.js("var s = document.querySelector('.dw-savebar .dw-sum').getBoundingClientRect(),"
                           " b = document.querySelector('.dw-savebar').getBoundingClientRect(); return s.top - b.top;")
             self.assertGreaterEqual(gap, 16, f"@{w}: the change text sits on the bar's solid part")
-            self.js("window.scrollTo(0, document.documentElement.scrollHeight)")
+            self.assertEqual(self.css(".dw-savebar a").text, "Discard", "the same word as the hub's bar")
+            self.to_end()
             self.check("settings-appmode-bar", w)
 
     def test_appmode_choose_save_bar(self):
@@ -114,7 +115,25 @@ class AppMode(ts.Browser):
         bars = self.js("return Array.from(document.querySelectorAll('.dw-savebar, #hst-dirty'))"
                        ".filter(function (b) { return b.offsetParent !== null; }).length")
         self.assertEqual(bars, 1)
+        self.assertEqual(self.css(".dw-savebar a").text, "Discard")
+        self.to_end()
         self.check("choose-appmode-bar", 1920)
+
+    def to_end(self):
+        """Scrolled to the end: the SDK's "more below" chevron has gone and the
+        bar covers no row."""
+        import time
+        self.js("window.scrollTo(0, document.documentElement.scrollHeight);"
+                "document.querySelectorAll('*').forEach(function (e) { if (e.scrollHeight > e.clientHeight + 4 &&"
+                " /(auto|scroll)/.test(getComputedStyle(e).overflowY)) e.scrollTop = e.scrollHeight; });")
+        time.sleep(0.8)
+        self.assertEqual(self.js("return Array.from(document.querySelectorAll('.hub-scroll-hint.on'))"
+                                 ".filter(function (h) { return h.offsetParent !== null; }).length"), 0,
+                         "no more-below chevron at the end")
+        gap = self.js("var b = document.querySelector('.dw-savebar').getBoundingClientRect(),"
+                      " cards = document.querySelectorAll('.hst-card:not([hidden])'),"
+                      " last = cards[cards.length - 1].getBoundingClientRect(); return b.top - last.bottom;")
+        self.assertGreaterEqual(gap, 0, "the bar covers the last card")
 
 
 def load_tests(loader, tests, pattern):

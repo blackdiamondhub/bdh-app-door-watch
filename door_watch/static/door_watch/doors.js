@@ -105,13 +105,25 @@
         }
         this.tell('release');
         if (a.state === 'closed') { this.showDone(c, a); return 'idle'; }
+        if (a.tone === 'err' && (a.age_s || 0) * 1000 >= ERR_MS) {
+            // An older failure (a reload, another screen, after a restart):
+            // straight to the line under the hold, no red replay.
+            this.message(c, a);
+            return 'idle';
+        }
         if (a.tone === 'err') {
             // Red on the hold first; then the hold is ready again and the
             // result stays as a line under it.
             var self = this, key = c.applied;
             clearTimeout(c.errTimer);
             c.errUntil = Date.now() + ERR_MS;
-            c.errTimer = setTimeout(function () { if (c.applied === key) self.message(c, a); }, ERR_MS);
+            c.errTimer = setTimeout(function () {
+                if (c.applied !== key) return;
+                self.message(c, a);
+                // The red is over: apply what the latest read says (e.g. greyed
+                // out while the door is still going up) without waiting for a poll.
+                if (c.row) self.update(c, c.row);
+            }, ERR_MS + 50);
             return {state: 'err', label: a.label, sub: a.hold_sub || a.sub, reset: ERR_MS};
         }
         // Not available, not confirmed, unreachable, already closed: a line under the hold.
@@ -185,8 +197,11 @@
         // Why the hold can't be used wins; then a failed attempt's result;
         // other lines (set by result()) stay until the attempt goes.
         if (showingErr) return;
-        if (blocked && !done && h.label) this.message(c, h);
-        else if (a && !a.active && a.tone === 'err') this.message(c, a);
+        // A failed Close's line outlives the door going back up: it beats
+        // "Opening", and goes only when the door closes or Close is held again.
+        var failed = !!(a && !a.active && a.tone === 'err');
+        if (blocked && !done && h.label && !(failed && row.raw === 'opening')) this.message(c, h);
+        else if (failed) this.message(c, a);
         else if (!a && !(c.keepUntil > Date.now())) this.message(c, null);
     };
 
