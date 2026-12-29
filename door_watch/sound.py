@@ -35,27 +35,34 @@ def chime_wav():
 def wall_screens():
     """Every wall screen offered to this app, re-read each time. Never the
     daytime picks and never Sonos. [] when the list can't be read."""
+    return list(wall_screen_names())
+
+
+def wall_screen_names():
+    """``{id: name}`` for :func:`wall_screens`."""
     try:
         devs = speakers.devices()
     except Exception as exc:  # noqa: BLE001
         log.warning("listing speakers failed: %s", exc)
-        return []
-    return [d["id"] for d in devs or () if isinstance(d, dict) and d.get("kind") == DISPLAY and d.get("id")]
+        return {}
+    return {d["id"]: str(d.get("name") or d["id"]) for d in devs or ()
+            if isinstance(d, dict) and d.get("kind") == DISPLAY and d.get("id")}
 
 
 def night_chime(prefs):
     """The soft chime on every wall screen. Returns ``{"screens": n, "result": ...}``."""
     if prefs.night_sound == NIGHT_NONE:
         return {"screens": 0, "result": "off"}
-    ids = wall_screens()
+    names = wall_screen_names()
+    ids = list(names)
     if not ids:
         return {"screens": 0, "result": "no_screens"}
     try:
         res = speakers.play(chime_wav(), ids, NIGHT_VOLUME, night=True, detail=True)
     except Exception as exc:  # noqa: BLE001 - never retried
         log.warning("night chime failed: %s", exc)
-        return {"screens": len(ids), "result": "failed"}
-    return {"screens": len(ids), "result": res}
+        return {"screens": len(ids), "result": "failed", "names": names}
+    return {"screens": len(ids), "result": res, "names": names}
 
 
 def announce(sentence, prefs):

@@ -30,6 +30,8 @@
     .dw-savebar [hidden] { display: none !important; }
     .dw-nobar .dw-savebar { display: none; }
     .dw-retry { display: flex; gap: 12px; flex-wrap: wrap; margin-top: 8px; }
+    .dw-err { display: flex; align-items: flex-start; gap: 12px; line-height: 1.45; }
+    .dw-err svg { width: 22px; height: 22px; flex: none; margin-top: 1px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; }
 </style>
 {% endblock %}
 {% block section %}
@@ -43,7 +45,7 @@
 {% if error %}<div class="hst-note bad" role="alert">{{ error }}</div>{% endif %}
 {% if page.error %}
 {# Nothing loaded: no list, so nothing to save (a Save here would remove every door). #}
-<div class="hst-note bad" role="alert">{{ page.error }} Nothing can be changed until the list loads.</div>
+<div class="hst-note bad dw-err" role="alert"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9 9l6 6M15 9l-6 6"/></svg><span>{{ page.error }}</span></div>
 <div class="dw-retry">
     <a class="hst-btn" href="{% url 'door_watch_choose' %}">Try again</a>
     <a class="hst-btn ghost" href="{% url 'door_watch_settings' %}">Back</a>
@@ -152,4 +154,5 @@
     });
 </script>
 {% endif %}
+{% include "door_watch/_parts/barpad.html" %}
 {% endblock %}

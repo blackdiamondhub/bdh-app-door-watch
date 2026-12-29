@@ -40,10 +40,6 @@ cp image/base.txt stack-app/base.txt
 docker save -o stack-app/image.tar bdh-app-door_watch:candidate
 echo "::endgroup::"
 
-# The hub harness's catalog.py sorts versions as dotted ints and fails on a beta
-# ("0.1.0b1"); there is one version per app here, so sort by the string.
-sed -i 's/key=lambda v: tuple(int(p) for p in v\["version"\].split("."))/key=lambda v: v["version"]/' hub/tests/e2e/catalog.py
-
 # The fake HA with the garage door.
 cp hub/tests/e2e/fake_ha.py hub/tests/e2e/fake_ha_base.py
 cp "$app/tests/integration/fake_ha_doors.py" hub/tests/e2e/fake_ha.py

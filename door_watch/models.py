@@ -23,9 +23,11 @@ PHONE_ATTEMPTING = "attempting"
 PHONE_ACCEPTED = "accepted"
 PHONE_UNKNOWN = "unknown"
 PHONE_OFF = "off"
+# The opening ended before its queued push went out: not sent.
+PHONE_SKIPPED = "skipped"
 PHONE_STATES = ((PHONE_NONE, PHONE_NONE), (PHONE_ATTEMPTING, PHONE_ATTEMPTING),
                 (PHONE_ACCEPTED, PHONE_ACCEPTED), (PHONE_UNKNOWN, PHONE_UNKNOWN),
-                (PHONE_OFF, PHONE_OFF))
+                (PHONE_OFF, PHONE_OFF), (PHONE_SKIPPED, PHONE_SKIPPED))
 
 NIGHT_CHIME = "chime"
 NIGHT_NONE = "none"

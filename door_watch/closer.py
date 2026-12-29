@@ -40,7 +40,8 @@ NO_MOVE_S = 30          # a sent close that hasn't moved the door by now failed
 AMBIGUOUS_S = 60        # a call with no clear answer: watch this long
 CLOSING_MAX_S = 60      # the ratgdo closes in ~18 s
 STALE_S = 15            # no good read this long while waiting: can't confirm
-KEEP_S = 60             # how long a result stays on screen
+KEEP_S = 60             # how long a result stays on screen (a failed Close: until
+                        # the door closes or Close is held again)
 
 MESSAGES = {
     CHECKING: ("ok", "Sending", ""),
@@ -57,6 +58,16 @@ MESSAGES = {
     NOT_AVAILABLE: ("warn", "Not available", "Closing this door isn't allowed on the hub."),
     NOT_CONFIRMED: ("warn", "Not confirmed", "Check the garage door."),
     UNREACHABLE: ("info", "Can't reach the garage door right now.", ""),
+}
+# What the hold itself says for a failed Close, short enough for a phone. The
+# full sentence (``sub``) goes on the line under the hold once it resets.
+HOLD_SUB = {
+    OBSTRUCTED: "Something is in the way.",
+    REVERSED: "It went back up.",
+    REFUSED: "Use the button in the garage.",
+    NOT_MOVED: "Use the button in the garage.",
+    NOT_SENT: "Try again.",
+    HA_REFUSED: "Try again.",
 }
 # A call with no clear answer may or may not have reached the opener: it
 # isn't "Sent".
@@ -84,6 +95,7 @@ class Attempt:
     def as_dict(self):
         tone, label, sub = WAITING_AMBIGUOUS if self.state == WAITING and self.ambiguous else MESSAGES[self.state]
         return {"state": self.state, "tone": tone, "label": label, "sub": sub, "active": self.active,
+                "hold_sub": HOLD_SUB.get(self.state, sub),
                 "started": self.started.isoformat(),
                 "done_at": self.done_at.isoformat() if self.done_at else None,
                 # The result's time in the hub's time zone (not the browser's).
@@ -106,7 +118,8 @@ def current(eid, now=None):
         a = _attempts.get(eid)
         if a is None:
             return None
-        if not a.active and a.done_at and (now - a.done_at).total_seconds() > KEEP_S:
+        if (not a.active and a.done_at and MESSAGES[a.state][0] != "err"
+                and (now - a.done_at).total_seconds() > KEEP_S):
             del _attempts[eid]
             return None
         return a
@@ -227,6 +240,17 @@ def watch(states, now):
     from .models import Door
 
     with _lock:
+        if states is not None:
+            # A "✓ Closed" result is about that close only: once a fresh read
+            # shows the door moving or open again, it goes, so the page shows
+            # the door as it is (Close comes back once it is fully open).
+            for eid, a in list(_attempts.items()):
+                raw = doors.raw(states.get(eid))
+                if a.state == CLOSED and raw in ("opening", "open", "closing"):
+                    del _attempts[eid]
+                elif not a.active and a.state != CLOSED and raw == "closed":
+                    # A failed Close's line goes once the door is closed.
+                    del _attempts[eid]
         waiting = [a for a in _attempts.values() if a.state == WAITING]
     if not waiting:
         return

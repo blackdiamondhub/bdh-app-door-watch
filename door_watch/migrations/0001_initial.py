@@ -57,7 +57,7 @@ class Migration(migrations.Migration):
                 ('first_alert_at', models.DateTimeField(blank=True, null=True)),
                 ('last_alert_at', models.DateTimeField(blank=True, null=True)),
                 ('last_seen_open', models.DateTimeField()),
-                ('phone_state', models.CharField(choices=[('none', 'none'), ('attempting', 'attempting'), ('accepted', 'accepted'), ('unknown', 'unknown'), ('off', 'off')], default='none', max_length=16)),
+                ('phone_state', models.CharField(choices=[('none', 'none'), ('attempting', 'attempting'), ('accepted', 'accepted'), ('unknown', 'unknown'), ('off', 'off'), ('skipped', 'skipped')], default='none', max_length=16)),
                 ('clear_sent', models.BooleanField(default=False)),
                 ('closed_at', models.DateTimeField(blank=True, null=True)),
                 ('closed_why', models.CharField(blank=True, default='', max_length=24)),

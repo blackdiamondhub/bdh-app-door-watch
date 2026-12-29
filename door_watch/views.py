@@ -226,15 +226,42 @@ def candidates(request):
 def test_sound(request):
     """The night chime, exactly as at night (every wall screen, capped)."""
     res = sound.night_chime(Prefs.get())
-    if res["result"] == "off":
-        msg = "At night is set to No sound."
-    elif res["result"] == "no_screens":
-        msg = "No wall screens are offered to Door Alerts."
-    elif res["result"] == "failed":
-        msg = "The chime didn't play."
-    else:
-        played = [k for k, v in (res["result"] or {}).items() if v == "played"] if isinstance(
-            res["result"], dict) else []
-        n = len(played) if isinstance(res["result"], dict) else res["screens"]
-        msg = f"Played on {n} wall screen{'s' if n != 1 else ''}."
-    return JsonResponse({"message": msg, "screens": res["screens"]})
+    out = test_sound_result(res)
+    out["message"] = " ".join(x for x in (out["label"] + ".", out["sub"]) if x.strip("."))
+    out["screens"] = res["screens"]
+    return JsonResponse(out)
+
+
+# Why a screen didn't play the chime, as the line under "Not played on ...".
+NOT_PLAYED_WHY = {"offline": ("It's offline.", "They're offline."),
+                  "unsupported": ("It can't play sounds.", "They can't play sounds.")}
+
+
+def _names(names):
+    names = list(names)
+    return names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
+
+
+def test_sound_result(res):
+    """What "Play the night chime" says: ``{"ok", "label", "sub"}``."""
+    result = res["result"]
+    if result == "off":
+        return {"ok": False, "label": "Not played", "sub": "At night is set to No sound."}
+    if result == "no_screens":
+        return {"ok": False, "label": "Not played", "sub": "No wall screens are offered to Door Alerts."}
+    if not isinstance(result, dict):
+        return {"ok": False, "label": "Not played", "sub": "The hub didn't answer. Try again."}
+    names = res.get("names") or {}
+    played = [i for i, v in result.items() if v == "played"]
+    missed = {i: v for i, v in result.items() if v != "played"}
+    if not missed:
+        n = len(played)
+        return {"ok": True, "label": f"Played on {n} wall screen{'s' if n != 1 else ''}", "sub": ""}
+    whys = set(missed.values())
+    one = len(missed) == 1
+    why = NOT_PLAYED_WHY.get(whys.pop(), ("It didn't play.", "They didn't play.")) if len(whys) == 1 else (
+        "It didn't play.", "They didn't play.")
+    sub = why[0] if one else why[1]
+    if played:
+        sub += f" Played on {_names(names.get(i, i) for i in played)}."
+    return {"ok": False, "label": f"Not played on {_names(names.get(i, i) for i in missed)}", "sub": sub}

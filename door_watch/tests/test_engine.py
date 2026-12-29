@@ -1,5 +1,6 @@
 """The alert loop: deadlines, batches, restarts, HA and broker outages, phones."""
 from datetime import timedelta
+from threading import Event
 from unittest.mock import patch
 
 from bdh_sdk import alerts, notify
@@ -9,7 +10,7 @@ from django.test import TestCase
 from door_watch import engine, pages, sound
 from door_watch.delivery import delivery
 from door_watch.models import (
-    PHONE_ACCEPTED, PHONE_ATTEMPTING, PHONE_OFF, PHONE_UNKNOWN, Door, Opening, Prefs,
+    PHONE_ACCEPTED, PHONE_ATTEMPTING, PHONE_OFF, PHONE_SKIPPED, PHONE_UNKNOWN, Door, Opening, Prefs,
 )
 
 from .base import GARAGE, OBSTRUCTION, REFUSED, SIDE, SKI, SONOS, Hub
@@ -474,6 +475,52 @@ class Phones(Hub, TestCase):
         self.tick(seconds=5)
         self.assertEqual(self.phones(), [])
 
+    def test_a_queued_open_push_is_skipped_once_the_door_has_closed(self):
+        # The phone lane is stuck on an earlier job, so the "left open" push
+        # waits; the door closes before it runs.
+        release = Event()
+        self.addCleanup(release.set)
+        delivery.submit("phone", "block", lambda waited=0: release.wait(30) and None)
+        self.now += timedelta(minutes=10)
+        engine.tick(self.now)
+        self.assertEqual(self.opening().phone_state, PHONE_ATTEMPTING)
+        self.ha[GARAGE] = "closed"
+        self.now += timedelta(seconds=5)
+        engine.tick(self.now)
+        release.set()
+        self.tick(seconds=5)
+        self.tick(minutes=15)
+        self.assertEqual(self.phones(), [], "no 'left open' for a door that has closed, and no all-clear")
+        self.assertEqual(self.opening().phone_state, PHONE_SKIPPED)
+
+    def test_an_open_push_in_flight_at_the_close_gets_the_all_clear_after_it_is_accepted(self):
+        real = notify.phone
+        started, release = Event(), Event()
+        self.addCleanup(release.set)
+
+        def slow(*a, **kw):
+            started.set()
+            release.wait(30)
+            return real(*a, **kw)
+
+        with patch.object(notify, "phone", slow):
+            self.now += timedelta(minutes=10)
+            engine.tick(self.now)
+            self.assertTrue(started.wait(10), "the open push is being sent")
+            self.ha[GARAGE] = "closed"
+            self.now += timedelta(seconds=5)
+            engine.tick(self.now)
+            self.assertIsNotNone(self.opening().closed_at)
+            self.assertEqual(self.opening().phone_state, PHONE_ATTEMPTING, "not known yet: no all-clear")
+            release.set()
+            self.tick(seconds=1)
+        self.tick(seconds=5)
+        self.tick(minutes=15)
+        titles = [n["title"] for n in self.phones()]
+        self.assertEqual(titles, ["Garage door left open", "Garage door closed"],
+                         "the open push once, then the all-clear; never the open push again")
+        self.assertEqual(self.opening().phone_state, PHONE_ACCEPTED)
+
     def test_phones_off(self):
         self.prefs(phones=False)
         self.tick(minutes=10)
@@ -538,10 +585,38 @@ class Dismissal(Hub, TestCase):
         self.assertFalse(Prefs.get().alert_active)
         self.assertEqual(self.dismissals(), [], "it expired on the screens by itself")
 
+    def test_the_dismissal_is_not_held_up_by_a_stalled_speaker(self):
+        self.prefs(speakers=[SONOS["id"]])
+        started, release = Event(), Event()
+        self.addCleanup(release.set)
+        real = sound.announce
+
+        def hangs(*a, **kw):
+            started.set()
+            release.wait(30)
+            return real(*a, **kw)
+
+        with patch.object(sound, "announce", hangs):
+            self.now += timedelta(minutes=15)
+            engine.tick(self.now)                       # the repeat: its announcement hangs
+            self.assertTrue(started.wait(10))
+            self.ha[GARAGE] = "closed"
+            self.now += timedelta(seconds=1)
+            engine.tick(self.now)
+            self.now += timedelta(seconds=engine.CLOSED_SHOW_S + 1)
+            engine.tick(self.now)
+            self.assertTrue(delivery["control"].drain(), "the dismissal went out")
+            self.assertTrue(delivery.busy("sound"), "the speaker call is still blocked")
+            self.assertEqual(len(self.dismissals()), 1)
+            engine.collect(self.now)
+            self.assertFalse(Prefs.get().alert_active)
+            release.set()
+        self.assertTrue(delivery.drain())
+
     def test_a_stale_dismissal_does_not_clear_a_newer_pop_up(self):
         stamp = Prefs.get().alert_pushed_at
         Prefs.objects.update(alert_pushed_at=stamp + timedelta(minutes=1))
-        delivery._results.put(("dismiss", {"ok": True, "stamp": stamp}))
+        delivery["control"]._results.put(("dismiss", {"ok": True, "stamp": stamp}))
         engine.collect(self.now)
         self.assertTrue(Prefs.get().alert_active)
 
@@ -570,7 +645,7 @@ class SlowDelivery(Hub, TestCase):
         with patch.object(sound, "announce", hangs):
             self.now += timedelta(minutes=10)
             engine.tick(self.now)
-            self.assertTrue(delivery.busy(), "the announcement is still running")
+            self.assertTrue(delivery.busy("sound"), "the announcement is still running")
             res, created = closer.request(GARAGE, now=self.now)
             self.assertEqual((res["state"], created), (closer.WAITING, True))
             for state in ("closing", "closed"):

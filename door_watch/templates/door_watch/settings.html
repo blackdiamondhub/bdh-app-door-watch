@@ -1,5 +1,5 @@
 {% extends "hub_settings/_layout.html" %}
-{% load static %}
+{% load static dw_navpath %}
 {% block title %}Door Alerts settings{% endblock %}
 {% block extra_head %}{{ block.super }}
 <style>
@@ -12,17 +12,29 @@
     .dw-perm { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin: 0 22px 18px; padding: 10px 14px;
                border-radius: 12px; font-size: 14.5px; line-height: 1.4; }
     .dw-perm svg { width: 20px; height: 20px; flex: none; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
-    .dw-perm span { flex: 1 1 20rem; min-width: 0; }
+    .dw-perm span { flex: 1 1 0%; min-width: 0; }
     .dw-perm.warn { background: rgba(251,191,36,.10); color: #fbbf24; }
     .dw-perm.ok { background: rgba(127,216,164,.10); color: var(--ok); }
     .dw-perm.info { background: rgba(255,255,255,.04); color: var(--mut); }
     .dw-perm a { color: var(--acc2); text-decoration: none; font-weight: 600; display: inline-flex; align-items: center; min-height: 48px; }
     .dw-help { padding: 14px 22px 4px; color: var(--mut); font-size: 14.5px; line-height: 1.45; margin: 0; }
-    .dw-savebar { position: sticky; bottom: 0; display: flex; align-items: center; gap: 12px; padding: 12px 0 14px;
-                  background: linear-gradient(180deg, rgba(13,20,32,0), #0d1420 30%); }
+    .dw-savebar { position: sticky; bottom: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 22px 0 14px;
+                  background: linear-gradient(180deg, rgba(13,20,32,0), #0d1420 16px); }
+    @media (max-width: 600px) {
+        .dw-savebar .dw-sum { flex: 1 0 100% !important; }
+        .dw-savebar .hst-btn { flex: 1 1 0; }
+    }
     .dw-savebar .sp { flex: 1; }
     .dw-test { margin: 0 22px 18px; display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; }
-    .dw-test output { color: var(--mut); font-size: 14.5px; }
+    .dw-test output { color: var(--mut); font-size: 14.5px; line-height: 1.4; }
+    .dw-test output b { display: block; font-weight: 600; }
+    .dw-test output.ok b { color: var(--ok); }
+    .dw-test output.bad b { color: var(--red); }
+    .dw-test .hst-btn.ok { color: var(--ok); box-shadow: inset 0 0 0 1px var(--ok); background: rgba(127,216,164,.10); }
+    .dw-test .hst-btn.bad { color: var(--red); box-shadow: inset 0 0 0 1px var(--red); background: rgba(255,154,154,.10); }
+    /* Minute and volume boxes: typed, never spun (inputmode stays numeric). */
+    .hst-in.num { -moz-appearance: textfield; appearance: textfield; }
+    .hst-in.num::-webkit-inner-spin-button, .hst-in.num::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
     .dw-off .hst-row:not(:first-child), .dw-off .dw-perm { opacity: .55; }
     .dw-savebar .dw-sum { flex: 1; min-width: 0; color: var(--mut); font-size: 14.5px; }
     .dw-savebar [hidden] { display: none !important; }
@@ -38,6 +50,7 @@
     @container (max-width: 560px) {
         .dw-door .hst-row.dw-text { flex-direction: column; align-items: stretch; gap: 8px; }
         .dw-door .hst-row.dw-text .ctl, .dw-door .hst-row.dw-text .hst-in.txt { width: 100%; }
+        .dw-perm a { flex-basis: 100%; padding-left: 32px; }
     }
 </style>
 {% endblock %}
@@ -89,7 +102,7 @@
             {% elif d.approved is None %}
             <div class="dw-perm info"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 11v5.5"/><path d="M12 7.8v.01"/></svg><span>Couldn&rsquo;t check whether Door Alerts may close it.</span></div>
             {% else %}
-            <div class="dw-perm warn"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5 2.5 20h19L12 3.5z"/><path d="M12 10v4.5"/><path d="M12 17.5v.01"/></svg><span>Opens to the outside. To let Door Alerts close it, allow it under &ldquo;What&nbsp;it&nbsp;can&nbsp;control&rdquo; in Settings&nbsp;&rarr;&nbsp;Apps&nbsp;&rarr;&nbsp;Door&nbsp;Alerts.</span><a target="_top" href="{{ p.hub_manage }}">Go to Door Alerts &rsaquo;</a></div>
+            <div class="dw-perm warn"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5 2.5 20h19L12 3.5z"/><path d="M12 10v4.5"/><path d="M12 17.5v.01"/></svg><span>Opens to the outside. To let Door Alerts close it, allow it under &ldquo;{% dw_whole "What it can control" %}&rdquo; in {% dw_settings "Apps" "Door Alerts" %}.</span><a target="_top" href="{{ p.hub_manage }}">{% dw_after "Go to Door Alerts" %}</a></div>
             {% endif %}
             {% endif %}
         </div>
@@ -106,7 +119,7 @@
 
     <section class="hst-card" aria-labelledby="dw-spoken-h">
         <h3 id="dw-spoken-h">Spoken</h3>
-        <p class="dw-help">Nothing is spoken at night: from &ldquo;Dark&nbsp;from&rdquo; to &ldquo;Dark&nbsp;until&rdquo; in Settings&nbsp;&rarr;&nbsp;Display when &ldquo;Dark&nbsp;overnight&rdquo; is on, otherwise 10&nbsp;PM to 7&nbsp;AM.{% if not p.speakers %} No speakers are offered to Door Alerts, so nothing will be spoken.{% endif %}</p>
+        <p class="dw-help">Nothing is spoken at night: from &ldquo;Dark&nbsp;from&rdquo; to &ldquo;Dark&nbsp;until&rdquo; in {% dw_settings "Display" %} when &ldquo;Dark&nbsp;overnight&rdquo; is on, otherwise 10&nbsp;PM to 7&nbsp;AM.{% if not p.speakers %} No speakers are offered to Door Alerts, so nothing will be spoken.{% endif %}</p>
         <div class="hst-row multi">
             <div class="lbl"><b>Announce on</b><small id="dw-none-picked" aria-live="polite">If none is picked, nothing is spoken.</small></div>
             <div class="hst-picks" role="group" aria-label="Announce on">
@@ -125,7 +138,7 @@
         <h3 id="dw-night-h">At night</h3>
         <p class="dw-help">The pop-up still shows at night. Choose what the wall screens play with it.</p>
         <div class="hst-row multi">
-            <div class="lbl"><b>Wall screens play</b><small>Quiet: at most 30%, or the screen&rsquo;s Pop-up sound volume if that is lower.</small></div>
+            <div class="lbl"><b>Wall screens play</b><small>Plays at 30% volume, or quieter if the screen&rsquo;s &ldquo;{% dw_whole "Pop-up sound volume" %}&rdquo; in {% dw_settings "Display" %} is lower.</small></div>
             <div class="hst-picks" role="radiogroup" aria-label="At night, wall screens play">
                 <label class="hst-pick"><input type="radio" name="night_sound" value="chime"{% if p.night_sound == "chime" %} checked{% endif %}><span>A soft chime</span></label>
                 <label class="hst-pick"><input type="radio" name="night_sound" value="none"{% if p.night_sound == "none" %} checked{% endif %}><span>No sound</span></label>
@@ -157,14 +170,35 @@
     (function () {
         var btn = document.getElementById('dw-test');
         var out = document.getElementById('dw-test-out');
+        var idle = btn.textContent, reset = null;
+        // The result shows on the button for a few seconds, under it until the
+        // next play, and in a toast: "✓ Played on 2 wall screens", or
+        // "✕ Not played on Mud room screen" / "It's offline."
+        function show(ok, label, sub) {
+            var mark = ok ? '\u2713 ' : '\u2715 ';
+            btn.textContent = mark + label;
+            btn.classList.toggle('ok', ok);
+            btn.classList.toggle('bad', !ok);
+            out.className = ok ? 'ok' : 'bad';
+            out.innerHTML = '';
+            var b = document.createElement('b'); b.textContent = mark + label; out.appendChild(b);
+            if (sub) out.appendChild(document.createTextNode(sub));
+            if (window.bdh && bdh.toast) bdh.toast(label + (sub ? '. ' + sub : ''), ok ? 'success' : 'error');
+            clearTimeout(reset);
+            reset = setTimeout(function () {
+                btn.textContent = idle; btn.classList.remove('ok', 'bad'); btn.disabled = false;
+            }, 4000);
+        }
         btn.addEventListener('click', function () {
             btn.disabled = true;
-            out.textContent = 'Playing\u2026';
+            btn.textContent = 'Playing\u2026';
+            out.textContent = '';
             fetch('{% url "door_watch_test_sound" %}', {
                 method: 'POST', credentials: 'same-origin', headers: {'X-CSRFToken': '{{ csrf_token }}'}
             }).then(function (r) { return r.json(); }).then(function (j) {
-                out.textContent = j.message || j.error || 'Done.';
-            }, function () { out.textContent = 'The chime didn\u2019t play.'; }).then(function () { btn.disabled = false; });
+                if (j.label) show(!!j.ok, j.label, j.sub);
+                else show(false, 'Not played', j.error || '');
+            }, function () { show(false, 'Not played', 'The hub didn\u2019t answer. Try again.'); });
         });
         // A door that is off greys its fields (they still save).
         document.querySelectorAll('.dw-door input[name$="-on"]').forEach(function (cb) {
@@ -249,4 +283,5 @@
         else initBar();
     })();
 </script>
+{% include "door_watch/_parts/barpad.html" %}
 {% endblock %}

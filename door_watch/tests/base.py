@@ -155,7 +155,7 @@ class Hub:
         out = engine.tick(self.now)
         self.assertTrue(delivery.drain(), "delivery stuck")
         for name, value in engine.collect(self.now):
-            if name == "batch":
+            if name == "sound":
                 out.update(night=value["night"], sound=value["sound"])
         rpc.flush()
         return out

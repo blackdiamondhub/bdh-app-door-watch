@@ -102,7 +102,7 @@ class Pages(Hub, TestCase):
         self.assertEqual(admin["hold"]["sub"], "Allow closing under \u201cWhat\u00a0it\u00a0can\u00a0control\u201d in "
                                                "Settings\u00a0\u2192\u00a0Apps\u00a0\u2192\u00a0Door\u00a0Alerts.")
         self.assertEqual(admin["hold"]["link"], engine.HUB_MANAGE)
-        self.assertEqual(admin["hold"]["link_text"], "Go to Door Alerts \u203a")
+        self.assertEqual(admin["hold"]["link_text"], "Go to Door Alerts\u00a0\u203a")
         # The settings hint lives in Settings only, never on the app page.
         for c in (Client(), admin_client()):
             self.assertNotContains(c.get(reverse("door_watch_index")), "Opens to the outside")
@@ -184,7 +184,9 @@ class Settings(Hub, TestCase):
         html = self.c.get(reverse("door_watch_settings")).content.decode()
         self.assertIn("Nothing is spoken at night: from &ldquo;Dark&nbsp;from&rdquo; to &ldquo;Dark&nbsp;until&rdquo;", html)
         self.assertIn("The pop-up still shows at night. Choose what the wall screens play with it.", html)
-        self.assertIn("at most 30%, or the screen&rsquo;s Pop-up sound volume if that is lower", html)
+        self.assertIn("Plays at 30% volume, or quieter if the screen&rsquo;s &ldquo;Pop-up\u00a0sound\u00a0volume&rdquo; "
+                      "in Settings\u00a0\u2192\u00a0Display is lower.", html)
+        self.assertIn("in Settings\u00a0\u2192\u00a0Display when", html, "built with the path helper")
         self.assertEqual(html.count("class=\"dw-savebar\""), 1, "one save bar of its own")
 
     def test_save(self):
@@ -296,7 +298,7 @@ class ChooseDoors(Hub, TestCase):
         Door.objects.create(entity_id=SIDE, kind="contact", shown_as="Side")
         self.broker.on("ha.get_all_states", lambda p: (_ for _ in ()).throw(FakeBroker.Error("x", "x", 503)))
         html = self.c.get(reverse("door_watch_choose")).content.decode()
-        self.assertIn("Nothing can be changed until the list loads", html)
+        self.assertIn("so the door list can\u2019t load. Your chosen doors haven\u2019t changed.", html)
         self.assertNotIn("data-save>", html)
         self.assertNotIn("data-save disabled", html)
         self.assertNotIn("name=\"loaded\"", html)
@@ -397,6 +399,24 @@ class Sound(Hub, TestCase):
         self.assertEqual(r.json()["screens"], 2)
         [play] = self.plays()
         self.assertEqual((play["speakers"], play["volume"], play["night"]), ([SCREEN["id"], SCREEN2["id"]], 30, True))
+
+    def test_test_sound_says_where_it_played_and_where_not(self):
+        url = reverse("door_watch_test_sound")
+        get_user_model().objects.create_user("admin", password="x", is_staff=True)
+        j = admin_client_for(self).post(url).json()
+        self.assertEqual((j["ok"], j["label"], j["sub"]), (True, "Played on 2 wall screens", ""))
+        self.broker.speakers = [dict(SCREEN), dict(SCREEN2, online=False), dict(SONOS)]
+        j = admin_client_for(self).post(url).json()
+        self.assertEqual((j["ok"], j["label"]), (False, "Not played on Mud room screen"))
+        self.assertTrue(j["sub"].startswith("It's offline."), j["sub"])
+        self.assertIn("Played on Lodge screen.", j["sub"])
+        self.broker.speakers = [dict(SCREEN, online=False), dict(SCREEN2, online=False)]
+        j = admin_client_for(self).post(url).json()
+        self.assertEqual((j["label"], j["sub"]), ("Not played on Lodge screen and Mud room screen", "They're offline."))
+        self.prefs(night_sound="none")
+        j = admin_client_for(self).post(url).json()
+        self.assertEqual((j["ok"], j["sub"]), (False, "At night is set to No sound."))
+        self.assertEqual(len(self.plays()), 3, "No sound plays nothing")
 
     def test_sentences(self):
         self.assertEqual(sound.sentence(["Garage door"], True), "The garage door has been left open.")

@@ -162,6 +162,22 @@ class Browser(Hub, StaticLiveServerTestCase):
             self.see(expect)
             self.check(name, w, full=full)
 
+    def px(self, sel):
+        return float(self.js("return parseFloat(getComputedStyle(document.querySelector(arguments[0])).fontSize)", sel))
+
+    def assert_bar_clears_the_end(self, name, w):
+        """Scrolled to the end, the hub's floating save bar covers nothing."""
+        time.sleep(0.4)
+        self.js("window.scrollTo(0, document.documentElement.scrollHeight);"
+                "document.querySelectorAll('*').forEach(function (e) { if (e.scrollHeight > e.clientHeight + 4 &&"
+                " /(auto|scroll)/.test(getComputedStyle(e).overflowY)) e.scrollTop = e.scrollHeight; });")
+        time.sleep(0.3)
+        gap = self.js("var b = document.getElementById('hst-dirty').getBoundingClientRect(),"
+                      " cards = document.querySelectorAll('.hst-main .hst-card:not([hidden])'),"
+                      " last = cards[cards.length - 1].getBoundingClientRect(); return b.top - last.bottom;")
+        self.assertGreaterEqual(gap, 8, f"{name} @{w}: the bar covers the last card by {-gap:.0f}px")
+        self.check(name, w)
+
     def js(self, script, *args):
         return self.driver.execute_script(script, *args)
 
@@ -262,6 +278,19 @@ class Browser(Hub, StaticLiveServerTestCase):
         self.assertIn("since 12:00 PM", self.css(f".dw-card[data-eid='{GARAGE}']").text)
         self.check("app-hold-closed", w)
         self.assertEqual(len(self.service_calls), 1)
+        # Opened again inside the result's minute: "Closed" goes, Close waits
+        # for the door to stop, then comes back.
+        self.ha[GARAGE] = "opening"
+        self.tick(seconds=2)
+        self.until(lambda d: not self.css(".dw-done").is_displayed(), "the Closed result gone")
+        self.until(lambda d: "Opening" in self.css(".dw-msg").text, "the hold waits while opening")
+        self.assertTrue(self.css(".dw-hold").get_attribute("disabled"))
+        self.check("app-reopening", w)
+        self.ha[GARAGE] = "open"
+        self.tick(seconds=15)
+        self.until(lambda d: not self.css(".dw-hold").get_attribute("disabled"), "Close back once open")
+        self.assertIn("Close garage door", self.css(".dw-hold").text)
+        self.check("app-reopened", w)
 
     def test_hold_closes_1920(self):
         self._hold_until_closed(1920, 1080)
@@ -278,7 +307,9 @@ class Browser(Hub, StaticLiveServerTestCase):
         self.until(lambda d: len(self.service_calls) == 1, "the close call")
         for _ in range(closer.NO_MOVE_S + 2):
             self.tick(seconds=1)
-        self.see("The door didn't move. Use the button in the garage.")
+        # On the hold: the short line. The full sentence comes once it resets.
+        self.until(lambda d: "Use the button in the garage." in self.css(".dw-hold").text, "the short line on the hold")
+        self.assertNotIn("The door didn't move", self.css(".dw-hold").text)
         self.check("app-hold-not-moved", w)
         if w < 600:
             # One short line under "Not closed" at 390.
@@ -287,17 +318,24 @@ class Browser(Hub, StaticLiveServerTestCase):
                             "return Math.round(s.getBoundingClientRect().height / lh);")
             self.assertLessEqual(lines, 2)
         if reset:
-            # The hold is ready again; the result stays as a line under it.
-            self.until(lambda d: "Close garage door" in self.css(".dw-hold").text, "the hold back")
-            self.see("Not closed")
+            # After 9 s of red the hold is ready again; the result stays as a
+            # line under it, with its time, until the door closes.
+            from selenium.webdriver.support.ui import WebDriverWait
+            WebDriverWait(self.driver, 20).until(lambda d: "Close garage door" in self.css(".dw-hold").text)
+            self.until(lambda d: self.css(".dw-msg").is_displayed(), "the line under the hold")
+            self.assertEqual(self.css(".dw-msg b").text, "Not closed \u00b7 12:00 PM")
+            self.assertEqual(self.css(".dw-msg span").text, "The door didn't move. Use the button in the garage.")
             self.assertFalse(self.css(".dw-hold").get_attribute("disabled"))
             self.check("app-hold-not-moved-after", w)
+            self.ha[GARAGE] = "closed"
+            self.tick(seconds=1)
+            self.until(lambda d: not self.css(".dw-msg").is_displayed(), "the line clears once it is closed")
 
     def test_hold_outcome_not_moved_1920(self):
         self._hold_not_moved(1920, 1080, reset=True)
 
     def test_hold_outcome_not_moved_390(self):
-        self._hold_not_moved(390, 844)
+        self._hold_not_moved(390, 844, reset=True)
 
     # --- the pop-up -----------------------------------------------------------------
 
@@ -351,6 +389,8 @@ class Browser(Hub, StaticLiveServerTestCase):
         self.size(*POPUP)
         self.driver.get(self.live_server_url + reverse("door_watch_popup"))
         self.until(lambda d: self.js("return document.getElementById('dw-list').dataset.count") == "12", "12 rows")
+        self.until(lambda d: self.js("return document.body.classList.contains('dw-more')"), "the fade at the bottom")
+        self.assertTrue(self.css(".dw-fade").is_displayed())
         self.check("popup-twelve", POPUP[0])
         holds = [h for h in self.driver.find_elements("css selector", ".dw-act:not([hidden]) .dw-hold")]
         self.assertEqual(len(holds), 3)
@@ -359,6 +399,8 @@ class Browser(Hub, StaticLiveServerTestCase):
             r = self.js("var r = arguments[0].getBoundingClientRect(); return [r.top, r.bottom];", el)
             self.assertGreaterEqual(r[0], -1)
             self.assertLessEqual(r[1], POPUP[1] + 1, el.text)
+        self.js("var s = document.querySelector('.dw'); s.scrollTop = s.scrollHeight;")
+        self.until(lambda d: not self.js("return document.body.classList.contains('dw-more')"), "no fade at the end")
         self.check("popup-twelve-end", POPUP[0])
 
     def test_popup_not_approved_guest_and_admin(self):
@@ -369,10 +411,14 @@ class Browser(Hub, StaticLiveServerTestCase):
         self.driver.get(self.live_server_url + reverse("door_watch_popup"))
         self.see("Use the button in the garage.")
         self.assertTrue(self.css(".dw-hold").get_attribute("disabled"))
+        self.assertGreaterEqual(self.px(".dw-msg b"), 24)
+        self.assertGreaterEqual(self.px(".dw-msg span"), 22)
         self.check("popup-not-approved-guest", POPUP[0])
         self.login_admin()
         self.driver.get(self.live_server_url + reverse("door_watch_popup"))
         self.see("Go to Door Alerts")
+        self.assertGreaterEqual(self.px(".dw-msg b"), 24, "the Not available heading")
+        self.assertGreaterEqual(self.px(".dw-msg span"), 22, "its second line")
         self.check("popup-not-approved-admin", POPUP[0])
 
     def test_popup_obstructed(self):
@@ -386,7 +432,8 @@ class Browser(Hub, StaticLiveServerTestCase):
         self.tick(seconds=2)
         self.ha.update({GARAGE: "opening", OBSTRUCTION: "on"})
         self.tick(seconds=2)
-        self.see("Something is in the doorway")
+        self.until(lambda d: "Something is in the way." in self.css(".dw-hold").text, "the short line")
+        self.assertGreaterEqual(self.px(".dw-hold .sub"), 22, "the result's second line")
         self.check("popup-obstructed", POPUP[0])
 
     def test_popup_reversed_without_the_sensor(self):
@@ -400,8 +447,10 @@ class Browser(Hub, StaticLiveServerTestCase):
         self.tick(seconds=2)
         self.ha[GARAGE] = "opening"
         self.tick(seconds=2)
-        self.see("The door stopped and went back up.")
+        self.until(lambda d: "It went back up." in self.css(".dw-hold").text, "the short line")
         self.assertNotIn("doorway", self.text())
+        self.assertNotIn("in the way", self.text())
+        self.assertGreaterEqual(self.px(".dw-hold .sub"), 22)
         self.check("popup-reversed", POPUP[0])
 
     # --- settings ------------------------------------------------------------------
@@ -414,6 +463,13 @@ class Browser(Hub, StaticLiveServerTestCase):
         # "Shown as" stays on one line at 390.
         label = self.css(f"label[for='d{self.garage.pk}-shown']")
         self.assertLess(label.size["height"], 30)
+        # Minute boxes are typed, not spun.
+        self.assertEqual(self.js("return getComputedStyle(document.querySelector('.hst-in.num')).appearance"), "textfield")
+        self.assertEqual(self.css(".hst-in.num").get_attribute("inputmode"), "numeric")
+        # The check icon stays on the line of "Door Alerts can close it." at 390.
+        gap = self.js("var p = document.querySelector('.dw-perm.ok'), i = p.querySelector('svg').getBoundingClientRect(),"
+                      " s = p.querySelector('span').getBoundingClientRect(); return Math.abs(i.top - s.top);")
+        self.assertLess(gap, 12)
         self.assertEqual(self.js("return document.querySelectorAll('.dw-savebar, #hst-dirty').length"
                                  " - document.querySelectorAll('.dw-nobar .dw-savebar').length"), 1,
                          "one save bar")
@@ -431,6 +487,9 @@ class Browser(Hub, StaticLiveServerTestCase):
         self.check("settings-bar", 1920)
         self.size(390, 844)
         self.check("settings-bar", 390)
+        for w, h in ((390, 844), (1920, 1080)):
+            self.size(w, h)
+            self.assert_bar_clears_the_end(f"settings-bar-end", w)
 
     def test_settings_no_speaker_warning(self):
         self.prefs(speakers=[])
@@ -461,8 +520,22 @@ class Browser(Hub, StaticLiveServerTestCase):
         self.size(1920, 1080)
         self.driver.get(self.live_server_url + reverse("door_watch_settings"))
         self.jsclick("#dw-test")
-        self.until(lambda d: "wall screen" in self.css("#dw-test-out").text, "the test result")
+        self.until(lambda d: self.css("#dw-test").text == "\u2713 Played on 2 wall screens", "the result on the button")
+        self.assertIn("\u2713 Played on 2 wall screens", self.css("#dw-test-out").text)
+        self.until(lambda d: "Played on 2 wall screens" in self.js(
+            "return Array.from(document.querySelectorAll('.bdh-toast')).map(function (t) { return t.textContent; }).join('|')"),
+            "the toast")
+        self.assertNotRegex(self.js("return document.querySelector('.bdh-toast').textContent"), "[\u2713\u2715]",
+                            "the toast has its own icon: no second mark")
+        self.check("settings-test-sound", 1920)
         self.assertTrue(self.plays()[0]["night"])
+        from .base import SCREEN, SCREEN2
+        self.broker.speakers = [dict(SCREEN), dict(SCREEN2, online=False), dict(SONOS)]
+        self.until(lambda d: self.css("#dw-test").is_enabled(), "the button back")
+        self.jsclick("#dw-test")
+        self.until(lambda d: self.css("#dw-test").text == "\u2715 Not played on Mud room screen", "the offline result")
+        self.assertIn("It's offline.", self.css("#dw-test-out").text)
+        self.check("settings-test-sound-offline", 1920)
 
     # --- choose doors -----------------------------------------------------------------
 
@@ -495,6 +568,9 @@ class Browser(Hub, StaticLiveServerTestCase):
         self.jsclick("input[value='binary_sensor.front_door']")
         self.until(lambda d: self.css("#hst-dirty > span").text == "Adds Front Door Contact", "the summary")
         self.check("choose-bar", 1920)
+        self.size(390, 844)
+        self.assert_bar_clears_the_end("choose-bar-end", 390)
+        self.size(1920, 1080)
         self.jsclick(f"input[value='{SKI}']")
         self.until(lambda d: self.css("#hst-dirty > span").text == "3 doors chosen: adds 1, removes 1", "the summary")
         self.jsclick(f"input[value='{SIDE}']")
@@ -509,7 +585,9 @@ class Browser(Hub, StaticLiveServerTestCase):
         """HA down: no list and no Save. Saving from here used to wipe every door."""
         self.broker.on("ha.get_all_states", lambda p: (_ for _ in ()).throw(RuntimeError("down")))
         self.login_admin()
-        self.shoot("choose-error", reverse("door_watch_choose"), "Nothing can be changed until the list loads",
+        self.shoot("choose-error", reverse("door_watch_choose"), "Your chosen doors haven\u2019t changed",
                    sizes=((1920, 1080), (390, 844)))
         self.assertEqual(self.driver.find_elements("css selector", "[data-save]"), [])
+        self.assertTrue(self.css(".dw-err svg").is_displayed(), "the red cross")
+        self.assertEqual([b.text for b in self.driver.find_elements("css selector", ".dw-retry .hst-btn")], ["Try again", "Back"])
         self.assertEqual(Door.objects.count(), 3)

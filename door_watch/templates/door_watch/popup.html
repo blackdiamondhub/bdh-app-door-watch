@@ -60,6 +60,17 @@ PERFORMANCE: Connect displays have a weak GPU: no blur, no animated paint.
     .dw-list.many .dw-act { width: 340px; }
     .dw-card.gone { opacity: .85; }
     .dw-stale { position: fixed; left: 30px; bottom: 10px; margin: 0; }
+    /* Read from across the room: "Not available" and a result's second line stay large. */
+    .dw-msg { font-size: 22px; gap: 14px; }
+    .dw-msg b { font-size: 24px; }
+    .dw-msg .dw-mi { width: 28px; height: 28px; margin-top: 2px; }
+    .dw-list[data-count="1"] .dw-msg { font-size: 22px; }
+    .dw-list[data-count="1"] .dw-msg b { font-size: 26px; }
+    .dw-hold .sub { font-size: 22px; }
+    /* More rows below: a fade at the bottom edge says the list goes on. */
+    .dw-fade { position: fixed; left: 0; right: 0; bottom: 0; height: 72px; pointer-events: none;
+               background: linear-gradient(180deg, rgba(13,20,32,0), #0d1420); display: none; }
+    body.dw-more .dw-fade { display: block; }
     /* A phone opening the pop-up: smaller, and it scrolls. */
     @media (max-width: 600px) {
         html, body { overflow-x: hidden; overflow-y: auto; }
@@ -82,6 +93,10 @@ PERFORMANCE: Connect displays have a weak GPU: no blur, no animated paint.
         .dw-list:not([data-count="1"]) .dw-hold, .dw-list:not([data-count="1"]) .dw-done { min-height: 64px; font-size: 18px; }
         .dw-list:not([data-count="1"]) .dw-act { width: 100%; }
         .dw-stale { position: static; margin-top: 10px; }
+        .dw-msg { font-size: 16px; } .dw-msg b { font-size: 17px; } .dw-msg .dw-mi { width: 22px; height: 22px; }
+        .dw-list[data-count="1"] .dw-msg { font-size: 16px; } .dw-list[data-count="1"] .dw-msg b { font-size: 18px; }
+        .dw-hold .sub { font-size: 16px; }
+        .dw-fade { display: none !important; }
     }
 </style>
 </head>
@@ -90,6 +105,7 @@ PERFORMANCE: Connect displays have a weak GPU: no blur, no animated paint.
     <div class="dw-list" id="dw-list" aria-live="polite"></div>
     <p class="dw-stale" id="dw-stale" hidden></p>
 </div>
+<div class="dw-fade" id="dw-fade" aria-hidden="true"></div>
 {{ data|json_script:"dw-initial" }}
 <script src="{% static hold_js %}"></script>
 <script src="{% static 'door_watch/doors.js' %}"></script>
@@ -121,6 +137,13 @@ PERFORMANCE: Connect displays have a weak GPU: no blur, no animated paint.
             big.className = 'dw-big-ic dw-ic ' + tone;
             big.innerHTML = doorWatch.svg(row.kind === 'cover' ? 'garage' : 'door');
         }
+        var scroller = document.querySelector('.dw');
+        function fade() {
+            var more = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight > 4;
+            document.body.classList.toggle('dw-more', more);
+        }
+        scroller.addEventListener('scroll', fade, {passive: true});
+        window.addEventListener('resize', fade);
         var emptyTimer = 0;
         doorWatch.start({
             list: list,
@@ -133,6 +156,7 @@ PERFORMANCE: Connect displays have a weak GPU: no blur, no animated paint.
             onState: function (s) {
                 list.classList.toggle('many', (s.doors || []).length > 3);
                 bigIcon(s);
+                requestAnimationFrame(fade);
                 stale.hidden = !s.stale;
                 stale.textContent = s.stale ? 'Can\u2019t reach Home Assistant right now.' : '';
                 // Nothing left to show (closed, turned off, removed): close the pop-up.

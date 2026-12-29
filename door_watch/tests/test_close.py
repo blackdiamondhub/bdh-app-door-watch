@@ -251,6 +251,55 @@ class Answers(CloseBase, TestCase):
         self.watch(closer.STALE_S + 2)
         self.assertEqual(closer.current(GARAGE, self.now).state, closer.NOT_CONFIRMED)
 
+    def row(self):
+        st = Client().get(reverse("door_watch_state")).json()
+        return next(r for r in st["doors"] if r["entity_id"] == GARAGE)
+
+    def test_a_reopened_door_drops_the_closed_result_and_gets_close_back_when_open(self):
+        self.press()
+        self.ha[GARAGE] = "closing"
+        self.watch(3)
+        self.ha[GARAGE] = "closed"
+        self.watch(1)
+        self.assertEqual(closer.current(GARAGE, self.now).state, closer.CLOSED)
+        self.assertEqual(self.row()["attempt"]["state"], closer.CLOSED)
+        # Someone opens it again well inside the result's 60 s.
+        self.ha[GARAGE] = "opening"
+        self.watch(1)
+        self.assertIsNone(closer.current(GARAGE, self.now), "a fresh read of opening ends the Closed result")
+        row = self.row()
+        self.assertIsNone(row["attempt"])
+        self.assertEqual((row["hold"]["enabled"], row["hold"]["label"]), (False, "Opening"))
+        self.ha[GARAGE] = "open"
+        self.watch(1)
+        row = self.row()
+        self.assertIsNone(row["attempt"])
+        self.assertTrue(row["hold"]["enabled"], "Close is back once it is fully open")
+        self.assertEqual(self.press()[0], 200, "and a new press is a new attempt")
+        self.assertEqual(len(self.service_calls), 2)
+
+    def test_a_failed_close_stays_until_the_door_closes(self):
+        self.press()
+        self.watch(closer.NO_MOVE_S + 2)
+        self.assertEqual(closer.current(GARAGE, self.now).state, closer.NOT_MOVED)
+        self.now += timedelta(seconds=closer.KEEP_S * 3)
+        self.assertEqual(closer.current(GARAGE, self.now).state, closer.NOT_MOVED, "the line under stays")
+        a = closer.current(GARAGE, self.now).as_dict()
+        self.assertEqual((a["hold_sub"], a["sub"]),
+                         ("Use the button in the garage.", "The door didn't move. Use the button in the garage."))
+        self.ha[GARAGE] = "closed"
+        self.watch(1)
+        self.assertIsNone(closer.current(GARAGE, self.now), "cleared once the door is closed")
+
+    def test_hold_wording_is_short_and_the_line_under_is_full(self):
+        cases = {closer.NOT_MOVED: ("Use the button in the garage.",
+                                    "The door didn't move. Use the button in the garage."),
+                 closer.REVERSED: ("It went back up.", "The door stopped and went back up."),
+                 closer.OBSTRUCTED: ("Something is in the way.",
+                                     "Something is in the doorway. Clear it, then try again.")}
+        for state, (short, full) in cases.items():
+            self.assertEqual((closer.HOLD_SUB[state], closer.MESSAGES[state][2]), (short, full))
+
     def test_result_shows_then_clears(self):
         self.press()
         self.ha[GARAGE] = "closed"

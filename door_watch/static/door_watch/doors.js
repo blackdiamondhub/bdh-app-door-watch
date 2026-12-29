@@ -112,7 +112,7 @@
             clearTimeout(c.errTimer);
             c.errUntil = Date.now() + ERR_MS;
             c.errTimer = setTimeout(function () { if (c.applied === key) self.message(c, a); }, ERR_MS);
-            return {state: 'err', label: a.label, sub: a.sub, reset: ERR_MS};
+            return {state: 'err', label: a.label, sub: a.hold_sub || a.sub, reset: ERR_MS};
         }
         // Not available, not confirmed, unreachable, already closed: a line under the hold.
         this.message(c, a);
@@ -122,11 +122,13 @@
     Board.prototype.message = function (c, a) {
         if (!a) { c.msg.hidden = true; c.msg.innerHTML = ''; c.msg.className = 'dw-msg'; return; }
         var tone = a.tone || 'info';
-        var html = svg(TONE_ICON[tone] || 'info', 'dw-mi') + '<div><b>' + esc(a.label) + '</b>' +
+        // A failed Close's line carries its time: "Not closed · 12:10 PM".
+        var head = a.label + (tone === 'err' && a.done_hm ? ' \u00b7 ' + a.done_hm : '');
+        var html = svg(TONE_ICON[tone] || 'info', 'dw-mi') + '<div><b>' + esc(head) + '</b>' +
             (a.sub ? '<span>' + esc(a.sub) + '</span>' : '');
         if (a.link) {
             html += '<a class="dw-link" target="_top" href="' + esc(a.link) + '">' +
-                esc(a.link_text || 'Go to Door Alerts \u203a') + '</a>';
+                esc(a.link_text || '') + '</a>';
         }
         c.msg.innerHTML = html + '</div>';
         c.msg.className = 'dw-msg ' + tone;

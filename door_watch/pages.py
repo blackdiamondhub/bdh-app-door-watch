@@ -5,7 +5,7 @@ from datetime import timedelta
 
 from bdh_sdk import ha, speakers
 
-from . import clock, closer, doors, engine
+from . import clock, closer, doors, engine, navpath
 from .models import COVER, FIRST_MIN, NIGHT_CHIME, REPEAT_MIN, Door, Opening, Prefs
 
 log = logging.getLogger(__name__)
@@ -16,21 +16,21 @@ OK, WARN, SLATE = "ok", "warn", "slate"
 KIND_LABEL = {"display": "Wall screen", "sonos": "Sonos", "alexa": "Alexa"}
 
 
-def nb_path(*parts):
-    """A Settings path that never wraps: "Settings → Apps → Door Alerts"."""
-    return "\u00a0\u2192\u00a0".join(p.replace(" ", "\u00a0") for p in parts)
-
-
 # Close isn't approved on the hub (rule 60): admins get the fix and a link,
 # guests a line that names no setting.
 NOT_AVAILABLE_ADMIN = {
     "enabled": False, "tone": "warn", "label": "Not available",
-    "sub": ("Allow closing under \u201cWhat\u00a0it\u00a0can\u00a0control\u201d in "
-            + nb_path("Settings", "Apps", "Door Alerts") + "."),
-    "link": engine.HUB_MANAGE, "link_text": "Go to Door Alerts \u203a",
+    "sub": (f"Allow closing under \u201c{navpath.whole('What it can control')}\u201d in "
+            f"{navpath.settings('Apps', 'Door Alerts')}."),
+    "link": engine.HUB_MANAGE, "link_text": navpath.after("Go to Door Alerts"),
 }
 NOT_AVAILABLE_GUEST = {"enabled": False, "tone": "info", "label": "Not available",
                        "sub": "Use the button in the garage."}
+
+
+# Choose doors when the list can't load (the saved choice is untouched).
+CHOOSE_ERROR = ("Couldn\u2019t reach Home Assistant, so the door list can\u2019t load. "
+                "Your chosen doors haven\u2019t changed.")
 
 
 def not_available(admin):
@@ -76,6 +76,10 @@ def _door_row(d, states, read_at, stale, approved, now, admin):
     c = doors.classify(d.kind, st) if not stale else doors.UNKNOWN
     op = engine.open_opening(d.entity_id)
     attempt = closer.current(d.entity_id, now)
+    if attempt is not None and attempt.state == closer.CLOSED and c != doors.CLOSED and not stale \
+            and raw in ("opening", "open", "closing"):
+        # Reopened since: the fresh state wins over the old "✓ Closed".
+        attempt = None
     row = {"entity_id": d.entity_id, "name": d.shown_as, "kind": d.kind, "state": c, "raw": raw,
            "alerting": bool(op and op.alerts_sent), "hold": None, "note": None,
            "attempt": for_viewer(attempt.as_dict(), admin) if attempt else None}
@@ -351,7 +355,7 @@ def choose_state():
     chosen = list(Door.objects.values_list("entity_id", flat=True))
     found = candidates()
     if found is None:
-        return {"error": "Couldn't read Home Assistant.", "groups": [], "chosen": chosen}
+        return {"error": CHOOSE_ERROR, "groups": [], "chosen": chosen}
     known = {c["entity_id"] for c in found}
     # A chosen door HA no longer lists stays visible so it can be removed.
     for d in Door.objects.exclude(entity_id__in=known):

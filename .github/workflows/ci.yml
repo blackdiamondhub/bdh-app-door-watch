@@ -10,6 +10,4 @@ jobs:
     uses: blackdiamondhub/bdh-sdk/.github/workflows/app-ci.yml@v0
     with:
       app_id: door_watch
-      # stack_e2e stays off for now: the hub harness's tests/e2e/catalog.py
-      # can't sort a beta version (0.1.0b1). tests/integration/run.sh runs
-      # the stack test on builder.mi with that sort patched.
+      stack_e2e: true

@@ -2,9 +2,11 @@
 
 The worker's tick reads the doors and watches a Close every second; a slow
 speaker or phone call must not hold that up. So the tick decides and records
-everything first (deadlines, the phone claim), then hands the sending to one
-delivery thread with a short, bounded queue. A job that can't be queued is
-dropped, never replayed. Jobs touch no database: what the tick needs to know
+everything first (deadlines, the phone claim), then hands the sending to a
+delivery lane: one thread with a short, bounded queue. There are three lanes,
+so a stalled speaker holds up neither a phone push nor the dismissal of the
+pop-up: "sound", "phone" and "control" (the dismissal). A job that can't be
+queued is dropped, never replayed. Jobs touch no database: what the tick needs to know
 afterwards (was the phone push accepted? the dismissal?) comes back as a
 result that the next tick applies.
 """
@@ -21,7 +23,10 @@ SOUND_MAX_AGE_S = 60
 
 
 class Delivery:
-    def __init__(self):
+    """One lane."""
+
+    def __init__(self, name="delivery"):
+        self.name = name
         self._jobs = queue.Queue(maxsize=QUEUE_MAX)
         self._results = queue.Queue()
         self._lock = threading.Lock()
@@ -34,14 +39,14 @@ class Delivery:
         :meth:`results` as ``(name, value)``."""
         with self._lock:
             if self._thread is None or not self._thread.is_alive():
-                self._thread = threading.Thread(target=self._run, name="door-watch-delivery", daemon=True)
+                self._thread = threading.Thread(target=self._run, name=f"door-watch-{self.name}", daemon=True)
                 self._thread.start()
             gen = self._gen
         try:
             self._jobs.put_nowait((gen, name, fn, args, time.monotonic()))
             return True
         except queue.Full:
-            log.warning("delivery queue full: dropping %s", name)
+            log.warning("%s queue full: dropping %s", self.name, name)
             return False
 
     def _run(self):
@@ -50,7 +55,7 @@ class Delivery:
             try:
                 value = fn(*args, waited=time.monotonic() - queued)
             except Exception:  # noqa: BLE001 - a job never kills the thread
-                log.exception("delivery %s failed", name)
+                log.exception("%s %s failed", self.name, name)
                 value = None
             finally:
                 self._jobs.task_done()
@@ -92,4 +97,38 @@ class Delivery:
         self.results()
 
 
-delivery = Delivery()
+class Lanes:
+    """The app's lanes, by name. ``results``, ``drain``, ``busy`` and
+    ``reset`` cover all of them."""
+
+    def __init__(self, *names):
+        self.lanes = {n: Delivery(n) for n in names}
+
+    def __getitem__(self, lane):
+        return self.lanes[lane]
+
+    def submit(self, lane, name, fn, *args):
+        return self.lanes[lane].submit(name, fn, *args)
+
+    def results(self):
+        out = []
+        for d in self.lanes.values():
+            out.extend(d.results())
+        return out
+
+    def drain(self, timeout=10.0):
+        deadline = time.monotonic() + timeout
+        return all(d.drain(max(0.0, deadline - time.monotonic())) for d in self.lanes.values())
+
+    def busy(self, lane=None):
+        if lane is not None:
+            return self.lanes[lane].busy()
+        return any(d.busy() for d in self.lanes.values())
+
+    def reset(self):
+        for d in self.lanes.values():
+            d.reset()
+
+
+SOUND, PHONE, CONTROL = "sound", "phone", "control"
+delivery = Lanes(SOUND, PHONE, CONTROL)
