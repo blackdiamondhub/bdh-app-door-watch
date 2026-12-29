@@ -1,0 +1,146 @@
+{% load static %}<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Door Alerts</title>
+<link rel="stylesheet" href="{% static hold_css %}">
+<link rel="stylesheet" href="{% static 'door_watch/app.css' %}">
+{% comment %}
+The hub's alert pop-up (_bare, about 1098x618 on the wall). The hub draws the
+title and the close button; this page draws one card per alerting door.
+PERFORMANCE: Connect displays have a weak GPU: no blur, no animated paint.
+{% endcomment %}
+<style>
+    html, body { margin: 0; height: 100%; background: #0d1420; color: #eef3fa; font-family: Arial, sans-serif; overflow: hidden; }
+    button { font-family: inherit; }
+    /* The page scrolls when the doors don't fit (up to 12 can alert), so every
+       row and every Close stays reachable; the list centres when it fits. */
+    .dw { max-width: none; height: 100%; box-sizing: border-box; padding: 26px 30px; display: flex; flex-direction: column;
+          overflow-x: hidden; overflow-y: auto; -webkit-overflow-scrolling: touch; }
+    .dw-list { gap: 16px; margin: auto 0; flex: none; }
+    /* One door: big and centred, the hold full width below. */
+    .dw-list[data-count="1"] .dw-card { flex-direction: column; align-items: stretch; gap: 26px; padding: 34px 36px; border-radius: 26px; }
+    .dw-list[data-count="1"] .dw-card > .dw-ic { display: none; }
+    .dw-list[data-count="1"] .dw-main { display: flex; align-items: center; gap: 24px; }
+    .dw-list[data-count="1"] .dw-main::before { content: none; }
+    .dw-list[data-count="1"] .dw-nm { font-size: 46px; line-height: 1.1; }
+    .dw-list[data-count="1"] .dw-st { margin-top: 14px; gap: 10px 16px; }
+    .dw-list[data-count="1"] .dw-pill { font-size: 26px; padding: 7px 18px 7px 13px; }
+    .dw-list[data-count="1"] .dw-pill .dw-i { width: 26px; height: 26px; }
+    .dw-list[data-count="1"] .dw-sub { font-size: 26px; }
+    .dw-list[data-count="1"] .dw-act { width: 100%; }
+    .dw-list[data-count="1"] .dw-hold { min-height: 104px; font-size: 26px; }
+    .dw-list[data-count="1"] .dw-done { min-height: 104px; font-size: 26px; }
+    .dw-list[data-count="1"] .dw-msg { font-size: 19px; }
+    .dw-list[data-count="1"] .dw-msg b { font-size: 21px; }
+    .dw-big-ic { width: 96px; height: 96px; flex: none; border-radius: 26px; display: grid; place-items: center; color: #fff; }
+    .dw-big-ic .dw-i { width: 54px; height: 54px; stroke-width: 2.6; }
+    .dw-list:not([data-count="1"]) .dw-big-ic { display: none; }
+    /* Two or three: the rows share the height, the hold on the right. */
+    .dw-list[data-count="2"], .dw-list[data-count="3"] { flex: 1 0 auto; margin: 0; }
+    .dw-list[data-count="2"] .dw-card, .dw-list[data-count="3"] .dw-card { flex: 1 0 auto; padding: 14px 22px; }
+    .dw-list[data-count="2"] .dw-nm, .dw-list[data-count="3"] .dw-nm { font-size: 36px; line-height: 1.15; }
+    .dw-list[data-count="2"] .dw-st, .dw-list[data-count="3"] .dw-st { margin-top: 8px; gap: 6px 14px; }
+    .dw-list[data-count="2"] .dw-pill, .dw-list[data-count="3"] .dw-pill { font-size: 24px; padding: 5px 15px 5px 11px; }
+    .dw-list[data-count="2"] .dw-pill .dw-i, .dw-list[data-count="3"] .dw-pill .dw-i { width: 24px; height: 24px; }
+    .dw-list[data-count="2"] .dw-sub, .dw-list[data-count="3"] .dw-sub { font-size: 24px; }
+    .dw-list[data-count="2"] .dw-ic, .dw-list[data-count="3"] .dw-ic { width: 68px; height: 68px; border-radius: 18px; }
+    .dw-list[data-count="2"] .dw-ic .dw-i, .dw-list[data-count="3"] .dw-ic .dw-i { width: 38px; height: 38px; }
+    .dw-list[data-count="2"] .dw-hold, .dw-list[data-count="2"] .dw-done { min-height: 96px; font-size: 22px; }
+    .dw-list[data-count="3"] .dw-hold, .dw-list[data-count="3"] .dw-done { min-height: 84px; font-size: 21px; }
+    /* Four or more: compact rows; the page scrolls past six or so. */
+    .dw-list.many { gap: 10px; }
+    .dw-list.many .dw-card { padding: 10px 18px; gap: 14px; }
+    .dw-list.many .dw-nm { font-size: 26px; }
+    .dw-list.many .dw-st { margin-top: 4px; }
+    .dw-list.many .dw-pill, .dw-list.many .dw-sub { font-size: 19px; }
+    .dw-list.many .dw-ic { width: 48px; height: 48px; border-radius: 14px; }
+    .dw-list.many .dw-hold, .dw-list.many .dw-done { min-height: 64px; }
+    .dw-list.many .dw-act { width: 340px; }
+    .dw-card.gone { opacity: .85; }
+    .dw-stale { position: fixed; left: 30px; bottom: 10px; margin: 0; }
+    /* A phone opening the pop-up: smaller, and it scrolls. */
+    @media (max-width: 600px) {
+        html, body { overflow-x: hidden; overflow-y: auto; }
+        .dw { height: auto; min-height: 100%; padding: 16px 14px; }
+        .dw-list[data-count="1"] .dw-card { padding: 20px 18px; gap: 18px; border-radius: 22px; }
+        .dw-list[data-count="1"] .dw-main { gap: 14px; }
+        .dw-big-ic { width: 60px; height: 60px; border-radius: 18px; }
+        .dw-big-ic .dw-i { width: 34px; height: 34px; }
+        .dw-list[data-count="1"] .dw-nm { font-size: 28px; }
+        .dw-list[data-count="1"] .dw-st { margin-top: 8px; }
+        .dw-list[data-count="1"] .dw-pill { font-size: 17px; padding: 5px 13px 5px 10px; }
+        .dw-list[data-count="1"] .dw-pill .dw-i { width: 19px; height: 19px; }
+        .dw-list[data-count="1"] .dw-sub { font-size: 17px; }
+        .dw-list[data-count="1"] .dw-hold { min-height: 80px; font-size: 21px; }
+        .dw-list:not([data-count="1"]) { flex: none; }
+        .dw-list:not([data-count="1"]) .dw-card { flex: none; padding: 14px; }
+        .dw-list:not([data-count="1"]) .dw-nm { font-size: 21px; }
+        .dw-list:not([data-count="1"]) .dw-pill, .dw-list:not([data-count="1"]) .dw-sub { font-size: 15px; }
+        .dw-list:not([data-count="1"]) .dw-ic { width: 48px; height: 48px; }
+        .dw-list:not([data-count="1"]) .dw-hold, .dw-list:not([data-count="1"]) .dw-done { min-height: 64px; font-size: 18px; }
+        .dw-list:not([data-count="1"]) .dw-act { width: 100%; }
+        .dw-stale { position: static; margin-top: 10px; }
+    }
+</style>
+</head>
+<body class="dw-popup">
+<div class="dw">
+    <div class="dw-list" id="dw-list" aria-live="polite"></div>
+    <p class="dw-stale" id="dw-stale" hidden></p>
+</div>
+{{ data|json_script:"dw-initial" }}
+<script src="{% static hold_js %}"></script>
+<script src="{% static 'door_watch/doors.js' %}"></script>
+<script>
+    (function () {
+        var list = document.getElementById('dw-list');
+        var stale = document.getElementById('dw-stale');
+        var ended = false;
+        function hangup() {
+            if (ended) return;
+            ended = true;
+            if (window !== window.parent) window.parent.postMessage({bdh: 1, type: 'alert', cmd: 'hangup'}, '*');
+        }
+        // With one door the card gets a big icon beside the name.
+        function bigIcon(s) {
+            var card = list.querySelector('.dw-card');
+            if (!card || list.getAttribute('data-count') !== '1') return;
+            var main = card.querySelector('.dw-main');
+            var big = main.querySelector('.dw-big-ic');
+            var row = (s.doors || [])[0] || {};
+            var tone = (row.pill && row.pill.tone) || 'slate';
+            if (!big) {
+                big = document.createElement('div');
+                main.insertBefore(big, main.firstChild);
+                var wrap = document.createElement('div');
+                while (big.nextSibling) wrap.appendChild(big.nextSibling);
+                main.appendChild(wrap);
+            }
+            big.className = 'dw-big-ic dw-ic ' + tone;
+            big.innerHTML = doorWatch.svg(row.kind === 'cover' ? 'garage' : 'door');
+        }
+        var emptyTimer = 0;
+        doorWatch.start({
+            list: list,
+            popup: true,
+            stateUrl: '{% url "door_watch_popup_state" %}',
+            closeUrl: '{% url "door_watch_close" %}',
+            csrf: '{{ csrf_token }}',
+            initial: JSON.parse(document.getElementById('dw-initial').textContent),
+            interval: 2000,
+            onState: function (s) {
+                list.classList.toggle('many', (s.doors || []).length > 3);
+                bigIcon(s);
+                stale.hidden = !s.stale;
+                stale.textContent = s.stale ? 'Can\u2019t reach Home Assistant right now.' : '';
+                // Nothing left to show (closed, turned off, removed): close the pop-up.
+                clearTimeout(emptyTimer);
+                if (s.empty) emptyTimer = setTimeout(hangup, 1200);
+            }
+        });
+    })();
+</script>
+</body>
+</html>
