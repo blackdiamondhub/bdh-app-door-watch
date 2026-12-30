@@ -126,7 +126,7 @@
             </div>
         </div>
         <div class="hst-row">
-            <div class="lbl"><b><label for="dw-volume">Announcement volume</label></b><small{% if p.errors.volume %} class="err"{% endif %}>{{ p.errors.volume|default:"For every speaker picked above, wall screen included" }}</small></div>
+            <div class="lbl"><b><label for="dw-volume">Announcement volume</label></b><small{% if p.errors.volume %} class="err"{% endif %}>{{ p.errors.volume|default:"Applies to each speaker picked above, wall screens too." }}</small></div>
             <div class="ctl"><input class="hst-in num{% if p.errors.volume %} bad{% endif %}" id="dw-volume" name="volume" value="{{ p.volume }}" type="number" inputmode="numeric" min="0" max="100"><span class="hst-unit">%</span></div>
         </div>
     </section>

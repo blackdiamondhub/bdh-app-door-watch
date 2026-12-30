@@ -531,6 +531,36 @@ class Browser(Hub, StaticLiveServerTestCase):
             self.size(w, h)
             self.assert_bar_clears_the_end(f"settings-bar-end", w)
 
+    def test_settings_save_bar_volume(self):
+        """The volume change reads "Announcement volume", on one line, and the bar
+        covers no control while the volume box is in view."""
+        self.login_admin()
+        self.size(1920, 1080)
+        self.driver.get(self.live_server_url + reverse("door_watch_settings"))
+        v = self.css("#dw-volume")
+        v.clear()
+        v.send_keys("60")
+        self.until(lambda d: self.css("#hst-dirty").is_displayed(), "the hub's bar")
+        self.until(lambda d: self.css("#hst-dirty > span").text == "Announcement volume 60% (was 40%)",
+                   "the change summary")
+        for w, h in ((1920, 1080), (390, 844)):
+            self.size(w, h)
+            self.js("document.getElementById('dw-volume').scrollIntoView({block: 'center'})")
+            time.sleep(0.4)
+            lines = self.js("var s = document.querySelector('#hst-dirty > span'), r = document.createRange();"
+                            " r.selectNodeContents(s); var tops = {};"
+                            " Array.prototype.forEach.call(r.getClientRects(), function (c) { tops[Math.round(c.top)] = 1; });"
+                            " return Object.keys(tops).length;")
+            self.assertEqual(lines, 1, f"@{w}: the summary wraps")
+            covered = self.js("var b = document.getElementById('hst-dirty').getBoundingClientRect(), out = [];"
+                              " document.querySelectorAll('.hst-main input:not([type=hidden]), .hst-main button, .hst-main a[href]')"
+                              ".forEach(function (e) { if (e.closest('#hst-dirty')) return;"
+                              " var r = e.getBoundingClientRect(); if (!r.width || !r.height) return;"
+                              " if (r.bottom > b.top && r.top < b.bottom && r.right > b.left && r.left < b.right)"
+                              " out.push((e.id || e.name || e.tagName) + ''); }); return out;")
+            self.assertEqual(covered, [], f"@{w}: the bar covers a control")
+            self.check("settings-bar-volume", w)
+
     def test_settings_no_speaker_warning(self):
         self.prefs(speakers=[])
         self.login_admin()

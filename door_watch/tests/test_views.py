@@ -194,7 +194,7 @@ class Settings(Hub, TestCase):
         # so its label and help must not say it is for Sonos only.
         html = self.c.get(reverse("door_watch_settings")).content.decode()
         self.assertIn('<label for="dw-volume">Announcement volume</label>', html)
-        self.assertIn("For every speaker picked above, wall screen included", html)
+        self.assertIn("Applies to each speaker picked above, wall screens too.", html)
         self.assertIn("'Announcement volume ' +", html, "the save bar's change summary uses the same name")
         for sonos_only in ("Sonos volume", "Sonos speakers", "For the Sonos"):
             self.assertNotIn(sonos_only, html)
