@@ -1,0 +1,158 @@
+{% extends "hub_settings/_layout.html" %}
+{% block title %}Choose doors{% endblock %}
+{% block extra_head %}{{ block.super }}
+<style>
+    .dw-crumb { color: var(--mut); font-size: 14px; margin: 0 0 2px; }
+    .dw-crumb a { color: var(--acc2); text-decoration: none; display: inline-flex; align-items: center; min-height: 48px; }
+    .dw-tools { display: flex; flex-wrap: wrap; gap: 12px; margin-bottom: 16px; }
+    .dw-search { flex: 1 1 260px; position: relative; }
+    .dw-search input { width: 100%; padding-left: 44px; box-sizing: border-box; }
+    .dw-search svg { position: absolute; left: 14px; top: 14px; width: 20px; height: 20px; fill: none; stroke: var(--mut); stroke-width: 2.2; stroke-linecap: round; pointer-events: none; }
+    .dw-seg { display: flex; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; flex: none; }
+    .dw-seg button { min-height: 48px; min-width: 96px; padding: 0 16px; border: 0; background: var(--card2); color: var(--fg); font-size: 15px; font-weight: 600; cursor: pointer; }
+    .dw-seg button[aria-pressed="true"] { background: var(--acc); color: #0c1622; }
+    .dw-grp h3 { text-transform: none; letter-spacing: 0; font-size: 15px; color: var(--mut); }
+    .dw-it { display: flex; align-items: center; gap: 14px; min-height: 64px; padding: 8px 22px; border-bottom: 1px solid rgba(255,255,255,.05); cursor: pointer; }
+    .dw-it:last-child { border-bottom: 0; }
+    .dw-it input { width: 24px; height: 24px; accent-color: var(--acc); flex: none; margin: 0; }
+    .dw-it .t { flex: 1; min-width: 0; font-size: 16px; overflow-wrap: anywhere; }
+    .dw-it .t small { display: block; color: var(--mut); font-size: 13.5px; }
+    .dw-it .st { color: var(--mut); font-size: 14.5px; white-space: nowrap; }
+    .dw-savebar { position: sticky; bottom: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 22px 0 14px;
+                  background: linear-gradient(180deg, rgba(13,20,32,0), #0d1420 16px); }
+    .dw-savebar .n { flex: 1; color: var(--mut); font-size: 15px; min-width: 10rem; }
+    @media (max-width: 600px) {
+        .dw-savebar .n { flex: 1 0 100%; }
+        .dw-savebar .hst-btn { flex: 1 1 0; }
+    }
+    .dw-none { color: var(--mut); padding: 18px 22px; }
+    .dw-it[hidden], .hst-card[hidden] { display: none; }
+    .dw-savebar [hidden] { display: none !important; }
+    .dw-nobar .dw-savebar { display: none; }
+    .dw-retry { display: flex; gap: 12px; flex-wrap: wrap; margin-top: 8px; }
+    .dw-err { display: flex; align-items: flex-start; gap: 12px; line-height: 1.45; }
+    .dw-err svg { width: 22px; height: 22px; flex: none; margin-top: 1px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; }
+</style>
+{% endblock %}
+{% block section %}
+<p class="dw-crumb"><a href="{% url 'door_watch_settings' %}">&lsaquo; Door Alerts</a></p>
+<div class="hst-head">
+    <div>
+        <h2>Choose doors</h2>
+        <p>Doors and garage doors from Home Assistant. Door Alerts only watches the ones you choose.</p>
+    </div>
+</div>
+{% if error %}<div class="hst-note bad" role="alert">{{ error }}</div>{% endif %}
+{% if page.error %}
+{# Nothing loaded: no list, so nothing to save (a Save here would remove every door). #}
+<div class="hst-note bad dw-err" role="alert"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9 9l6 6M15 9l-6 6"/></svg><span>{{ page.error }}</span></div>
+<div class="dw-retry">
+    <a class="hst-btn" href="{% url 'door_watch_choose' %}">Try again</a>
+    <a class="hst-btn ghost" href="{% url 'door_watch_settings' %}">Back</a>
+</div>
+{% else %}
+<form method="post" id="dw-choose">
+    {% csrf_token %}
+    <input type="hidden" name="loaded" value="1">
+    <input type="hidden" name="chosen" id="dw-chosen" value="">
+    <div class="dw-tools">
+        <div class="dw-search">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M16.5 16.5 21 21"/></svg>
+            <input class="hst-in" type="search" id="dw-q" placeholder="Search doors" aria-label="Search doors" autocomplete="off" data-clean>
+        </div>
+        <div class="dw-seg" role="group" aria-label="Show">
+            <button type="button" data-show="chosen" aria-pressed="false">Chosen</button>
+            <button type="button" data-show="all" aria-pressed="true">All</button>
+        </div>
+    </div>
+    <div id="dw-groups">
+        {% for g in page.groups %}
+        <section class="hst-card dw-grp">
+            <h3>{{ g.room }}</h3>
+            {% for c in g.items %}
+            <label class="dw-it" data-q="{{ c.name|lower }} {{ c.entity_id }} {{ g.room|lower }}" data-name="{{ c.name }}">
+                <input type="checkbox" value="{{ c.entity_id }}"{% if c.on %} checked{% endif %}>
+                <span class="t">{{ c.name }}<small>{{ c.type }}</small></span>
+                <span class="st">{{ c.state }}</span>
+            </label>
+            {% endfor %}
+        </section>
+        {% empty %}
+        <div class="hst-card"><p class="dw-none">Home Assistant has no doors or garage doors.</p></div>
+        {% endfor %}
+        <div class="hst-card" id="dw-nomatch" hidden><p class="dw-none">No doors match.</p></div>
+    </div>
+    <div class="dw-savebar">
+        <span class="n" id="dw-count" aria-live="polite"></span>
+        <a class="hst-btn ghost" href="{% url 'door_watch_settings' %}" hidden>Discard</a>
+        <button type="submit" class="hst-btn" data-save disabled>Save</button>
+    </div>
+</form>
+<script>
+    // The hub's bar comes after this page in the document: wait for it.
+    document.addEventListener('DOMContentLoaded', function () {
+        var form = document.getElementById('dw-choose');
+        var boxes = Array.prototype.slice.call(form.querySelectorAll('.dw-it input'));
+        var start = boxes.filter(function (b) { return b.checked; });
+        var was = start.length;
+        var hubBar = document.getElementById('hst-dirty');
+        var bar = form.querySelector('.dw-savebar');
+        if (hubBar) { document.body.classList.add('dw-nobar'); bar.querySelector('[data-save]').disabled = false; }
+        function nameOf(b) { return b.closest('.dw-it').getAttribute('data-name'); }
+        var show = 'all';
+        function chosen() { return boxes.filter(function (b) { return b.checked; }).map(function (b) { return b.value; }); }
+        form.bdhState = function () { return JSON.stringify(chosen()); };
+        // The save bar says what changes: "Adds Front Door Contact", or
+        // "3 doors chosen (was 2)". Nothing changed: only the disabled Save.
+        function count() {
+            var now = boxes.filter(function (b) { return b.checked; });
+            var added = now.filter(function (b) { return start.indexOf(b) < 0; });
+            var removed = start.filter(function (b) { return !b.checked; });
+            var t = '';
+            if (added.length === 1 && !removed.length) t = 'Adds ' + nameOf(added[0]);
+            else if (removed.length === 1 && !added.length) t = 'Removes ' + nameOf(removed[0]);
+            else if (added.length || removed.length) {
+                t = now.length + ' door' + (now.length === 1 ? '' : 's') + ' chosen';
+                t += now.length !== was ? ' (was ' + was + ')'
+                    : ': adds ' + added.length + ', removes ' + removed.length;
+            }
+            if (hubBar) {
+                if (t) hubBar.querySelector('span').textContent = t;
+            } else {
+                document.getElementById('dw-count').textContent = t;
+                bar.querySelector('a').hidden = !t;
+                bar.querySelector('[data-save]').disabled = !t;
+            }
+        }
+        function filter() {
+            var q = document.getElementById('dw-q').value.trim().toLowerCase();
+            var any = false;
+            form.querySelectorAll('.dw-grp').forEach(function (g) {
+                var vis = 0;
+                g.querySelectorAll('.dw-it').forEach(function (it) {
+                    var ok = (!q || it.getAttribute('data-q').indexOf(q) >= 0) &&
+                             (show === 'all' || it.querySelector('input').checked);
+                    it.hidden = !ok;
+                    if (ok) vis += 1;
+                });
+                g.hidden = !vis;
+                if (vis) any = true;
+            });
+            document.getElementById('dw-nomatch').hidden = any || !boxes.length;
+        }
+        form.addEventListener('change', function (e) { if (e.target.type === 'checkbox') count(); });
+        document.getElementById('dw-q').addEventListener('input', filter);
+        form.querySelectorAll('[data-show]').forEach(function (b) {
+            b.addEventListener('click', function () {
+                show = b.getAttribute('data-show');
+                form.querySelectorAll('[data-show]').forEach(function (o) { o.setAttribute('aria-pressed', String(o === b)); });
+                filter();
+            });
+        });
+        form.addEventListener('submit', function () { document.getElementById('dw-chosen').value = JSON.stringify(chosen()); });
+        count();
+    });
+</script>
+{% endif %}
+{% include "door_watch/_parts/barpad.html" %}
+{% endblock %}

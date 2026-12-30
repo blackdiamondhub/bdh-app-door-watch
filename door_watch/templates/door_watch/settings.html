@@ -1,0 +1,286 @@
+{% extends "hub_settings/_layout.html" %}
+{% load static dw_navpath %}
+{% block title %}Door Alerts settings{% endblock %}
+{% block extra_head %}{{ block.super }}
+<style>
+    .dw-door { border-bottom: 1px solid var(--line); }
+    .dw-door:last-child { border-bottom: 0; }
+    .dw-door .hst-row { border-bottom: 0; padding-top: 10px; padding-bottom: 10px; }
+    .dw-door .hst-row:first-child { padding-top: 18px; }
+    .dw-door .hst-row:last-child { padding-bottom: 18px; }
+    .dw-door .hst-row .lbl b.dw-name { font-size: 18px; font-weight: 600; }
+    .dw-perm { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin: 0 22px 18px; padding: 10px 14px;
+               border-radius: 12px; font-size: 14.5px; line-height: 1.4; }
+    .dw-perm svg { width: 20px; height: 20px; flex: none; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+    .dw-perm span { flex: 1 1 0%; min-width: 0; }
+    .dw-perm.warn { background: rgba(251,191,36,.10); color: #fbbf24; }
+    .dw-perm.ok { background: rgba(127,216,164,.10); color: var(--ok); }
+    .dw-perm.info { background: rgba(255,255,255,.04); color: var(--mut); }
+    .dw-perm a { color: var(--acc2); text-decoration: none; font-weight: 600; display: inline-flex; align-items: center; min-height: 48px; }
+    .dw-help { padding: 14px 22px 4px; color: var(--mut); font-size: 14.5px; line-height: 1.45; margin: 0; }
+    .dw-savebar { position: sticky; bottom: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 22px 0 14px;
+                  background: linear-gradient(180deg, rgba(13,20,32,0), #0d1420 16px); }
+    @media (max-width: 600px) {
+        .dw-savebar .dw-sum { flex: 1 0 100% !important; }
+        .dw-savebar .hst-btn { flex: 1 1 0; }
+    }
+    .dw-savebar .sp { flex: 1; }
+    .dw-test { margin: 0 22px 18px; display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; }
+    .dw-test output { color: var(--mut); font-size: 14.5px; line-height: 1.4; }
+    .dw-test .hst-btn.ok { color: var(--ok); box-shadow: inset 0 0 0 1px var(--ok); background: rgba(127,216,164,.10); }
+    .dw-test .hst-btn.bad { color: var(--red); box-shadow: inset 0 0 0 1px var(--red); background: rgba(255,154,154,.10); }
+    /* Minute and volume boxes: typed, never spun (inputmode stays numeric). */
+    .hst-in.num { -moz-appearance: textfield; appearance: textfield; }
+    .hst-in.num::-webkit-inner-spin-button, .hst-in.num::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+    .dw-off .hst-row:not(:first-child), .dw-off .dw-perm { opacity: .55; }
+    .dw-savebar .dw-sum { flex: 1; min-width: 0; color: var(--mut); font-size: 14.5px; }
+    .dw-savebar [hidden] { display: none !important; }
+    .dw-nobar .dw-savebar { display: none; }
+    #dw-none-picked.warn { color: #fbbf24; }
+    .dw-support { margin: 0 22px 18px; color: var(--mut); font-size: 14px; }
+    .dw-support summary { min-height: 48px; display: flex; align-items: center; cursor: pointer; }
+    .dw-support code { color: var(--txt, #e6edf6); word-break: break-all; }
+    .dw-support ul { margin: 0; padding-left: 1.2em; line-height: 1.7; }
+    /* Rule 45: on a narrow card a row with a text box puts the box under its label. */
+    .hst-card { container-type: inline-size; }
+    .dw-door .lbl b label { white-space: nowrap; }
+    @container (max-width: 560px) {
+        .dw-door .hst-row.dw-text { flex-direction: column; align-items: stretch; gap: 8px; }
+        .dw-door .hst-row.dw-text .ctl, .dw-door .hst-row.dw-text .hst-in.txt { width: 100%; }
+        .dw-perm a { flex-basis: 100%; padding-left: 32px; }
+    }
+</style>
+{% endblock %}
+{% block section %}
+{% with p=page %}
+<div class="hst-head">
+    <div>
+        <h2>Door Alerts</h2>
+        <p>When a door stays open, a pop-up shows on the wall screens and it&rsquo;s spoken on the speakers you pick. It stops when the door closes.</p>
+    </div>
+</div>
+{% if saved %}<div class="hst-note ok" role="status">Saved.</div>{% endif %}
+{% if p.errors %}<div class="hst-note bad" role="alert">Nothing was saved. Fix the fields marked below.</div>{% endif %}
+
+<form method="post" id="dw-form" novalidate{% if p.errors %} data-dirty{% endif %}>
+    {% csrf_token %}
+    <section class="hst-card" aria-labelledby="dw-doors-h">
+        <h3 id="dw-doors-h">Doors</h3>
+        <a class="hst-row hst-link" href="{% url 'door_watch_choose' %}">
+            <i class="fas fa-door-open" aria-hidden="true"></i>
+            <div class="lbl"><b>Choose doors</b><small>{{ p.doors|length }} door{{ p.doors|length|pluralize }} chosen</small></div>
+            <span class="go" aria-hidden="true">&rsaquo;</span>
+        </a>
+        {% if p.doors %}
+        <p class="dw-help">Name each door the way people at the lodge would say it. It&rsquo;s used on screen and spoken.</p>
+        {% endif %}
+        {% for d in p.doors %}
+        <div class="dw-door{% if not d.enabled %} dw-off{% endif %}" data-door="{{ d.entity_id }}" data-name="{{ d.shown_as|default:d.ha_name|default:'Door' }}">
+            <div class="hst-row">
+                <div class="lbl"><b class="dw-name">{{ d.shown_as|default:d.ha_name }}</b>
+                    <small>{% if d.ha_name %}In Home Assistant: {{ d.ha_name }}{% else %}No name in Home Assistant{% endif %}{% if d.room %} &middot; {{ d.room }}{% endif %}</small></div>
+                <div class="ctl"><label class="hst-tog"><input type="checkbox" name="{{ d.p }}on" value="1"{% if d.enabled %} checked{% endif %} aria-label="Watch {{ d.shown_as|default:d.ha_name }}"><span></span></label></div>
+            </div>
+            <div class="hst-row dw-text">
+                <div class="lbl"><b><label for="{{ d.p }}shown">Shown as</label></b>{% if d.err_shown %}<small class="err">{{ d.err_shown }}</small>{% endif %}</div>
+                <div class="ctl"><input class="hst-in txt{% if d.err_shown %} bad{% endif %}" id="{{ d.p }}shown" name="{{ d.p }}shown" value="{{ d.shown_as }}" maxlength="60" autocomplete="off"></div>
+            </div>
+            <div class="hst-row">
+                <div class="lbl"><b><label for="{{ d.p }}first">First alert after</label></b><small{% if d.err_first %} class="err"{% endif %}>{{ d.err_first|default:"1 to 120 minutes" }}</small></div>
+                <div class="ctl"><input class="hst-in num{% if d.err_first %} bad{% endif %}" id="{{ d.p }}first" name="{{ d.p }}first" value="{{ d.first }}" inputmode="numeric" type="number" min="{{ p.first_range.0 }}" max="{{ p.first_range.1 }}"><span class="hst-unit">min</span></div>
+            </div>
+            <div class="hst-row">
+                <div class="lbl"><b><label for="{{ d.p }}repeat">Then every</label></b><small{% if d.err_repeat %} class="err"{% endif %}>{{ d.err_repeat|default:"5 to 120 minutes, while it stays open" }}</small></div>
+                <div class="ctl"><input class="hst-in num{% if d.err_repeat %} bad{% endif %}" id="{{ d.p }}repeat" name="{{ d.p }}repeat" value="{{ d.repeat }}" inputmode="numeric" type="number" min="{{ p.repeat_range.0 }}" max="{{ p.repeat_range.1 }}"><span class="hst-unit">min</span></div>
+            </div>
+            {% if d.kind == "cover" %}
+            {% if d.approved %}
+            <div class="dw-perm ok"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg><span>Door Alerts can close it.</span></div>
+            {% elif d.approved is None %}
+            <div class="dw-perm info"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 11v5.5"/><path d="M12 7.8v.01"/></svg><span>Couldn&rsquo;t check whether Door Alerts may close it.</span></div>
+            {% else %}
+            <div class="dw-perm warn"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5 2.5 20h19L12 3.5z"/><path d="M12 10v4.5"/><path d="M12 17.5v.01"/></svg><span>Opens to the outside. To let Door Alerts close it, allow it under &ldquo;{% dw_whole "What it can control" %}&rdquo; in {% dw_settings "Apps" "Door Alerts" %}.</span><a target="_top" href="{{ p.hub_manage }}">{% dw_after "Go to Door Alerts" %}</a></div>
+            {% endif %}
+            {% endif %}
+        </div>
+        {% empty %}
+        <p class="dw-help" style="padding-bottom:18px">No doors are chosen yet.</p>
+        {% endfor %}
+        {% if p.doors %}
+        <details class="dw-support">
+            <summary>Details for support</summary>
+            <ul>{% for d in p.doors %}<li>{{ d.shown_as|default:d.ha_name }}: <code>{{ d.entity_id }}</code></li>{% endfor %}</ul>
+        </details>
+        {% endif %}
+    </section>
+
+    <section class="hst-card" aria-labelledby="dw-spoken-h">
+        <h3 id="dw-spoken-h">Spoken</h3>
+        <p class="dw-help">Nothing is spoken at night: from &ldquo;Dark&nbsp;from&rdquo; to &ldquo;Dark&nbsp;until&rdquo; in {% dw_settings "Display" %} when &ldquo;Dark&nbsp;overnight&rdquo; is on, otherwise 10&nbsp;PM to 7&nbsp;AM.{% if not p.speakers %} No speakers are offered to Door Alerts, so nothing will be spoken.{% endif %}</p>
+        <div class="hst-row multi">
+            <div class="lbl"><b>Announce on</b><small id="dw-none-picked" aria-live="polite">If none is picked, nothing is spoken.</small></div>
+            <div class="hst-picks" role="group" aria-label="Announce on">
+                {% for s in p.speakers %}
+                <label class="hst-pick"><input type="checkbox" name="speakers" value="{{ s.id }}"{% if s.on %} checked{% endif %}><span>{{ s.label }}</span></label>
+                {% empty %}<span class="hst-none">No speakers.</span>{% endfor %}
+            </div>
+        </div>
+        <div class="hst-row">
+            <div class="lbl"><b><label for="dw-volume">Sonos volume</label></b><small{% if p.errors.volume %} class="err"{% endif %}>{{ p.errors.volume|default:"For the Sonos speakers picked above" }}</small></div>
+            <div class="ctl"><input class="hst-in num{% if p.errors.volume %} bad{% endif %}" id="dw-volume" name="volume" value="{{ p.volume }}" type="number" inputmode="numeric" min="0" max="100"><span class="hst-unit">%</span></div>
+        </div>
+    </section>
+
+    <section class="hst-card" aria-labelledby="dw-night-h">
+        <h3 id="dw-night-h">At night</h3>
+        <p class="dw-help">The pop-up still shows at night. Choose what the wall screens play with it.</p>
+        <div class="hst-row multi">
+            <div class="lbl"><b>Wall screens play</b><small>Plays at 30% volume, or quieter if the screen&rsquo;s &ldquo;{% dw_whole "Pop-up sound volume" %}&rdquo; in {% dw_settings "Display" %} is lower.</small></div>
+            <div class="hst-picks" role="radiogroup" aria-label="At night, wall screens play">
+                <label class="hst-pick"><input type="radio" name="night_sound" value="chime"{% if p.night_sound == "chime" %} checked{% endif %}><span>A soft chime</span></label>
+                <label class="hst-pick"><input type="radio" name="night_sound" value="none"{% if p.night_sound == "none" %} checked{% endif %}><span>No sound</span></label>
+            </div>
+        </div>
+        <div class="dw-test">
+            <button type="button" class="hst-btn ghost" id="dw-test" data-clean>Play the night chime</button>
+            <output id="dw-test-out" aria-live="polite"></output>
+        </div>
+    </section>
+
+    <section class="hst-card" aria-labelledby="dw-phones-h">
+        <h3 id="dw-phones-h">Phones</h3>
+        <div class="hst-row">
+            <div class="lbl"><b><label for="dw-phones">Send to phones</label></b><small>When a door is left open, and when it closes again. Silent at night.</small></div>
+            <div class="ctl"><label class="hst-tog"><input type="checkbox" id="dw-phones" name="phones" value="1"{% if p.phones %} checked{% endif %}><span></span></label></div>
+        </div>
+    </section>
+
+    {# One save bar: the hub's floating bar in the hub; this one when the app serves the page itself. #}
+    <div class="dw-savebar">
+        <span class="dw-sum" aria-live="polite"></span>
+        <a class="hst-btn ghost" href="{% url 'door_watch_settings' %}" hidden>Discard</a>
+        <button type="submit" class="hst-btn" data-save disabled>Save</button>
+    </div>
+</form>
+{% endwith %}
+<script>
+    (function () {
+        var btn = document.getElementById('dw-test');
+        var out = document.getElementById('dw-test-out');
+        var idle = btn.textContent, reset = null;
+        // The result shows on the button for a few seconds, under it until the
+        // next play, and in a toast: "✓ Played on 2 wall screens", or
+        // "✕ Not played on Mud room screen" / "It's offline."
+        function show(ok, label, sub) {
+            var mark = ok ? '\u2713 ' : '\u2715 ';
+            btn.textContent = mark + label;
+            btn.classList.toggle('ok', ok);
+            btn.classList.toggle('bad', !ok);
+            // The button and the toast carry the result; the line beside the
+            // button only adds the detail ("It's offline. Played on Lodge screen.").
+            out.className = ok ? 'ok' : 'bad';
+            out.textContent = ok ? '' : (sub || '');
+            if (window.bdh && bdh.toast) bdh.toast(label + (sub ? '. ' + sub : ''), ok ? 'success' : 'error');
+            clearTimeout(reset);
+            // Back to "Play the night chime" like the Close hold: 4 s after a
+            // success, 9 s after a failure.
+            reset = setTimeout(function () {
+                btn.textContent = idle; btn.classList.remove('ok', 'bad'); btn.disabled = false;
+            }, ok ? 4000 : 9000);
+        }
+        btn.addEventListener('click', function () {
+            btn.disabled = true;
+            btn.textContent = 'Playing\u2026';
+            out.textContent = '';
+            fetch('{% url "door_watch_test_sound" %}', {
+                method: 'POST', credentials: 'same-origin', headers: {'X-CSRFToken': '{{ csrf_token }}'}
+            }).then(function (r) { return r.json(); }).then(function (j) {
+                if (j.label) show(!!j.ok, j.label, j.sub);
+                else show(false, 'Not played', j.error || '');
+            }, function () { show(false, 'Not played', 'The hub didn\u2019t answer. Try again.'); });
+        });
+        // A door that is off greys its fields (they still save).
+        document.querySelectorAll('.dw-door input[name$="-on"]').forEach(function (cb) {
+            cb.addEventListener('change', function () { cb.closest('.dw-door').classList.toggle('dw-off', !cb.checked); });
+        });
+
+        // The save bar says what will change. In the hub, the hub's floating
+        // bar is the only one; served by the app, this page's own bar. The
+        // hub's bar comes after this page in the document: wait for it.
+        function initBar() {
+        var form = document.getElementById('dw-form');
+        var hubBar = document.getElementById('hst-dirty');
+        var bar = form.querySelector('.dw-savebar');
+        var sum = bar.querySelector('.dw-sum'), cancel = bar.querySelector('a'), save = bar.querySelector('[data-save]');
+        // In the hub its bar decides; our hidden Save is what it submits.
+        if (hubBar) { document.body.classList.add('dw-nobar'); save.disabled = false; }
+        function val(el) { return el.type === 'checkbox' || el.type === 'radio' ? el.checked : el.value; }
+        var start = new Map();
+        form.querySelectorAll('input:not([type=hidden]):not([data-clean])').forEach(function (el) { start.set(el, val(el)); });
+        function q(s) { return '\u201c' + s + '\u201d'; }
+        function speakerName(el) { return el.parentNode.querySelector('span').textContent.replace(/ - .*$/, ''); }
+        function changes() {
+            var out = [];
+            form.querySelectorAll('.dw-door').forEach(function (d) {
+                var name = d.getAttribute('data-name');
+                d.querySelectorAll('input').forEach(function (el) {
+                    var was = start.get(el), now = val(el);
+                    if (was === undefined || was === now) return;
+                    var n = el.name.replace(/^d\d+-/, '');
+                    if (n === 'on') out.push(name + (now ? ': turned on' : ': turned off'));
+                    else if (n === 'shown') out.push(name + ': shown as ' + q(now) + ' (was ' + q(was) + ')');
+                    else if (n === 'first') out.push(name + ': first alert after ' + now + ' min (was ' + was + ' min)');
+                    else if (n === 'repeat') out.push(name + ': then every ' + now + ' min (was ' + was + ' min)');
+                });
+            });
+            form.querySelectorAll('input[name=speakers]').forEach(function (el) {
+                if (start.get(el) !== val(el)) out.push(val(el) ? 'Adds ' + speakerName(el) + ' to Announce on' : 'Drops ' + speakerName(el) + ' from Announce on');
+            });
+            var vol = document.getElementById('dw-volume');
+            if (vol && start.get(vol) !== val(vol)) out.push('Sonos volume ' + val(vol) + '% (was ' + start.get(vol) + '%)');
+            var nightWas = null, nightNow = null;
+            form.querySelectorAll('input[name=night_sound]').forEach(function (el) {
+                var label = el.parentNode.querySelector('span').textContent;
+                if (start.get(el)) nightWas = label;
+                if (el.checked) nightNow = label;
+            });
+            if (nightNow && nightWas !== nightNow) out.push('At night: ' + nightNow + (nightWas ? ' (was ' + nightWas + ')' : ''));
+            var ph = document.getElementById('dw-phones');
+            if (ph && start.get(ph) !== val(ph)) out.push('Send to phones: ' + (val(ph) ? 'on' : 'off'));
+            return out;
+        }
+        function summary(list) {
+            if (!list.length) return '';
+            var s = list.slice(0, 2).join('; ');
+            return list.length > 2 ? s + ' and ' + (list.length - 2) + ' more' : s;
+        }
+        var nonePicked = document.getElementById('dw-none-picked');
+        function speakerHelp() {
+            var anyDoor = form.querySelector('.dw-door input[name$="-on"]:checked');
+            var anySpeaker = form.querySelector('input[name=speakers]:checked');
+            var warn = !!anyDoor && !anySpeaker;
+            nonePicked.textContent = warn ? 'Nothing will be spoken until you pick a speaker.' : 'If none is picked, nothing is spoken.';
+            nonePicked.classList.toggle('warn', warn);
+        }
+        function refresh() {
+            var list = changes(), dirty = list.length > 0 || form.hasAttribute('data-dirty');
+            var text = summary(list) || (dirty ? 'Unsaved changes' : '');
+            if (hubBar) {
+                if (dirty) hubBar.querySelector('span').textContent = text;
+            } else {
+                sum.textContent = dirty ? text : '';
+                cancel.hidden = !dirty;
+                save.disabled = !dirty;
+            }
+            speakerHelp();
+        }
+        form.addEventListener('input', refresh);
+        form.addEventListener('change', refresh);
+        refresh();
+        }
+        if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', initBar);
+        else initBar();
+    })();
+</script>
+{% include "door_watch/_parts/barpad.html" %}
+{% endblock %}

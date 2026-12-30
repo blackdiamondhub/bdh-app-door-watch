@@ -1,0 +1,41 @@
+{% extends "base.html" %}
+{% load static dw_navpath %}
+{% block title %}Door Alerts{% endblock %}
+{% block navbar_title %}Door Alerts{% endblock %}
+{% block extra_head %}<link rel="stylesheet" href="{% static 'door_watch/app.css' %}">{% endblock %}
+{% block body_class %}dw-body{% endblock %}
+{% block content %}
+<div class="dw dw-page">
+    <h1 class="visually-hidden">Door Alerts</h1>
+    <p class="dw-lead" id="dw-lead">{{ data.lead }}</p>
+    {% if admin and data.none_chosen %}
+    <div class="dw-empty">No doors are chosen yet. <a class="dw-link" href="{% url 'door_watch_choose' %}">{% dw_after "Choose doors" %}</a></div>
+    {% endif %}
+    <div class="dw-list" id="dw-list" aria-live="polite"></div>
+    <p class="dw-stale" id="dw-stale"{% if not data.stale %} hidden{% endif %}>Can&rsquo;t reach Home Assistant. Last seen {{ data.last_seen|default:"never" }}.</p>
+    {% if admin and data.footer %}
+    <p class="dw-foot">{{ data.footer }} <a href="{% url 'door_watch_settings' %}">{% dw_after "Door Alerts settings" %}</a></p>
+    {% endif %}
+</div>
+{{ data|json_script:"dw-initial" }}
+<script src="{% static 'door_watch/doors.js' %}"></script>
+<script>
+    (function () {
+        var lead = document.getElementById('dw-lead');
+        var stale = document.getElementById('dw-stale');
+        doorWatch.start({
+            list: document.getElementById('dw-list'),
+            stateUrl: '{% url "door_watch_state" %}',
+            closeUrl: '{% url "door_watch_close" %}',
+            csrf: '{{ csrf_token }}',
+            initial: JSON.parse(document.getElementById('dw-initial').textContent),
+            interval: 5000,
+            onState: function (s) {
+                lead.textContent = s.lead;
+                stale.hidden = !s.stale;
+                if (s.stale) stale.textContent = 'Can\u2019t reach Home Assistant. Last seen ' + (s.last_seen || 'never') + '.';
+            }
+        });
+    })();
+</script>
+{% endblock %}

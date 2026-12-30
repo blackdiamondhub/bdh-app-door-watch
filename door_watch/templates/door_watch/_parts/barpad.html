@@ -1,0 +1,24 @@
+<script>
+    // The hub's floating save bar sits over the page's end: pad the page by what
+    // it covers plus 16 px, so the last row can always scroll clear of it.
+    (function () {
+        function init() {
+            var bar = document.getElementById('hst-dirty');
+            var main = document.querySelector('.hst-main');
+            if (!bar || !main) return;
+            function fit() {
+                var on = bar.classList.contains('on');
+                // The bar slides in from below: use its height plus its gap to the
+                // bottom edge, not where it is mid-slide.
+                var gap = parseFloat(getComputedStyle(bar).bottom) || 0;
+                main.style.paddingBottom = on ? Math.ceil(bar.offsetHeight + gap + 16) + 'px' : '';
+            }
+            new MutationObserver(fit).observe(bar, {attributes: true, attributeFilter: ['class'], childList: true,
+                                                    subtree: true, characterData: true});
+            window.addEventListener('resize', fit);
+            fit();
+        }
+        if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
+        else init();
+    })();
+</script>
