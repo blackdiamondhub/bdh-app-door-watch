@@ -7,8 +7,7 @@ permissions:
   contents: read
 jobs:
   hub:
-    # TEMP: back to @v0 after bdh-sdk 0.68.1 release
-    uses: blackdiamondhub/bdh-sdk/.github/workflows/app-ci.yml@fcd04f0f6b659549a145a482824d446480615199
+    uses: blackdiamondhub/bdh-sdk/.github/workflows/app-ci.yml@v0
     with:
       app_id: door_watch
       stack_e2e: true
