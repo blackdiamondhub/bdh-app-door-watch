@@ -189,6 +189,17 @@ class Settings(Hub, TestCase):
         self.assertIn("in Settings\u00a0\u2192\u00a0Display when", html, "built with the path helper")
         self.assertEqual(html.count("class=\"dw-savebar\""), 1, "one save bar of its own")
 
+    def test_volume_label_covers_every_speaker(self):
+        # The volume is the cap for every picked daytime speaker, wall screen included,
+        # so its label and help must not say it is for Sonos only.
+        html = self.c.get(reverse("door_watch_settings")).content.decode()
+        self.assertIn('<label for="dw-volume">Announcement volume</label>', html)
+        self.assertIn("For every speaker picked above, wall screen included", html)
+        self.assertIn("'Announcement volume ' +", html, "the save bar's change summary uses the same name")
+        for sonos_only in ("Sonos volume", "Sonos speakers", "For the Sonos"):
+            self.assertNotIn(sonos_only, html)
+        self.assertEqual(Prefs.get().volume, 40, "same setting, same default")
+
     def test_save(self):
         r = self.c.post(reverse("door_watch_settings"), self.form(**{
             f"d{self.side.pk}-first": "5", f"d{self.side.pk}-repeat": "30", f"d{self.side.pk}-shown": "Mud room door",
