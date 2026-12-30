@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "bdh-app-door-watch"
-version = "0.1.0b1"
+version = "0.1.0b2"
 description = "BlackDiamondHub app: Door Alerts, a pop-up and a spoken reminder when a door is left open"
 readme = "README.md"
 requires-python = ">=3.11"

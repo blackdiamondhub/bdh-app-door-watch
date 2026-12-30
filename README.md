@@ -68,6 +68,6 @@ call. It uses fixed ports, so run one at a time on a host.
 
 ## Release
 
-Version `0.1.0b1` ships to the beta channel, Sun Peaks only, and only after hub
+Version `0.1.0b2` ships to the beta channel, Sun Peaks only, and only after hub
 #606 (screen volume cap and wake for pop-ups) is live there. After the app
 release: `gh workflow run build.yml -R blackdiamondhub/bdh-app-catalog -f apps=door_watch`.

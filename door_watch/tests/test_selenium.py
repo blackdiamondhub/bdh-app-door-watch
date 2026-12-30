@@ -47,6 +47,36 @@ document.querySelectorAll('.dw-card').forEach(function (card) {
 });
 return out.slice(0, 5);
 """
+# The gap between the hub's floating save bar and the last settings card.
+BAR_GAP = ("var b = document.getElementById('hst-dirty').getBoundingClientRect(),"
+           " cards = document.querySelectorAll('.hst-main .hst-card:not([hidden])'),"
+           " last = cards[cards.length - 1].getBoundingClientRect(); return b.top - last.bottom;")
+SCROLL_TO_END = ("window.scrollTo(0, document.documentElement.scrollHeight);"
+                 "document.querySelectorAll('*').forEach(function (e) { if (e.scrollHeight > e.clientHeight + 4 &&"
+                 " /(auto|scroll)/.test(getComputedStyle(e).overflowY)) e.scrollTop = e.scrollHeight; });")
+# Every scroll position on the page plus the save bar's box, as one comparable string.
+SCROLL_STATE = """
+var s = [window.scrollX, window.scrollY];
+document.querySelectorAll('*').forEach(function (e) { if (e.scrollTop || e.scrollLeft) s.push(e.scrollTop, e.scrollLeft); });
+var b = document.getElementById('hst-dirty');
+if (b) { var r = b.getBoundingClientRect(); s.push(r.top, r.left, r.width, r.height, getComputedStyle(b).opacity); }
+return s.join(',');
+"""
+# The volume box: inside the viewport, and the element at its centre is the box (or inside it).
+VOLUME_CLEAR = """
+var box = document.getElementById('dw-volume'), r = box.getBoundingClientRect();
+var inside = r.top >= 0 && r.left >= 0 && r.bottom <= window.innerHeight && r.right <= window.innerWidth;
+var hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+return {inside: inside, hit: !!hit && (hit === box || box.contains(hit)),
+        at: hit ? (hit.id || hit.className || hit.tagName) + '' : null};
+"""
+# How many lines the bar's summary takes.
+BAR_LINES = """
+var s = document.querySelector('#hst-dirty > span'), r = document.createRange(), tops = {};
+r.selectNodeContents(s);
+Array.prototype.forEach.call(r.getClientRects(), function (c) { tops[Math.round(c.top)] = 1; });
+return Object.keys(tops).length;
+"""
 
 
 @tag("selenium")
@@ -120,8 +150,9 @@ class Browser(Hub, StaticLiveServerTestCase):
     def see(self, words):
         self.until(lambda d: words.lower() in self.text().lower(), repr(words))
 
-    def check(self, name, w, full=False):
-        time.sleep(0.4)
+    def check(self, name, w, full=False, pause=0.4):
+        if pause:
+            time.sleep(pause)
         small = self.driver.execute_script(SMALL)
         if small:
             self.problems.append(f"{name} @{w}: controls under 48 px: {small}")
@@ -172,11 +203,35 @@ class Browser(Hub, StaticLiveServerTestCase):
                 "document.querySelectorAll('*').forEach(function (e) { if (e.scrollHeight > e.clientHeight + 4 &&"
                 " /(auto|scroll)/.test(getComputedStyle(e).overflowY)) e.scrollTop = e.scrollHeight; });")
         time.sleep(0.3)
-        gap = self.js("var b = document.getElementById('hst-dirty').getBoundingClientRect(),"
-                      " cards = document.querySelectorAll('.hst-main .hst-card:not([hidden])'),"
-                      " last = cards[cards.length - 1].getBoundingClientRect(); return b.top - last.bottom;")
+        gap = self.js(BAR_GAP)
         self.assertGreaterEqual(gap, 8, f"{name} @{w}: the bar covers the last card by {-gap:.0f}px")
         self.check(name, w)
+
+    # --- sleep-free variants: wait on the page's state, not the clock ---------------
+
+    def size_settled(self, w, h):
+        """size(), then wait until the page's viewport really is w x h."""
+        self.size(w, h)
+        self.until(lambda d: self.js("return [window.innerWidth, window.innerHeight]") == [w, h], f"a {w}x{h} viewport")
+
+    def scroll_settled(self, script, *args):
+        """Run a scrolling script, then wait until every scroll position and the
+        save bar's box read the same twice in a row."""
+        self.js(script, *args)
+        last = [None]
+
+        def still(d):
+            now = self.js(SCROLL_STATE)
+            same, last[0] = now == last[0], now
+            return same
+        self.until(still, "the scroll to settle")
+
+    def assert_bar_clears_the_end_settled(self, name, w):
+        """assert_bar_clears_the_end without fixed sleeps."""
+        self.scroll_settled(SCROLL_TO_END)
+        gap = self.js(BAR_GAP)
+        self.assertGreaterEqual(gap, 8, f"{name} @{w}: the bar covers the last card by {-gap:.0f}px")
+        self.check(name, w, pause=0)
 
     def js(self, script, *args):
         return self.driver.execute_script(script, *args)
@@ -530,6 +585,31 @@ class Browser(Hub, StaticLiveServerTestCase):
         for w, h in ((390, 844), (1920, 1080)):
             self.size(w, h)
             self.assert_bar_clears_the_end(f"settings-bar-end", w)
+
+    def test_settings_save_bar_volume(self):
+        """At each width: the bar reads exactly "Announcement volume 60% (was 40%)",
+        on one line, and the volume box is in view and not under the bar. No fixed
+        sleeps: it waits for the viewport size and for the scroll to settle."""
+        summary = "Announcement volume 60% (was 40%)"
+        self.login_admin()
+        self.size_settled(1920, 1080)
+        self.driver.get(self.live_server_url + reverse("door_watch_settings"))
+        v = self.css("#dw-volume")
+        v.clear()
+        v.send_keys("60")
+        self.until(lambda d: self.css("#hst-dirty").is_displayed(), "the hub's bar")
+        for w, h in ((1920, 1080), (390, 844)):
+            self.size_settled(w, h)
+            self.scroll_settled("document.getElementById('dw-volume').scrollIntoView({block: 'center'})")
+            bar = self.css("#hst-dirty > span")
+            self.assertTrue(bar.is_displayed(), f"@{w}: the bar is shown")
+            self.assertEqual(bar.text, summary, f"@{w}: the bar's text")
+            self.assertEqual(self.js(BAR_LINES), 1, f"@{w}: the summary wraps")
+            clear = self.js(VOLUME_CLEAR)
+            self.assertTrue(clear["inside"], f"@{w}: the volume box is outside the viewport")
+            self.assertTrue(clear["hit"], f"@{w}: the volume box is covered by {clear['at']}")
+            self.check("settings-bar-volume", w, pause=0)
+            self.assert_bar_clears_the_end_settled("settings-bar-volume-end", w)
 
     def test_settings_no_speaker_warning(self):
         self.prefs(speakers=[])
