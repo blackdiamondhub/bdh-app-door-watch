@@ -552,14 +552,12 @@ class Browser(Hub, StaticLiveServerTestCase):
                             " Array.prototype.forEach.call(r.getClientRects(), function (c) { tops[Math.round(c.top)] = 1; });"
                             " return Object.keys(tops).length;")
             self.assertEqual(lines, 1, f"@{w}: the summary wraps")
-            covered = self.js("var b = document.getElementById('hst-dirty').getBoundingClientRect(), out = [];"
-                              " document.querySelectorAll('.hst-main input:not([type=hidden]), .hst-main button, .hst-main a[href]')"
-                              ".forEach(function (e) { if (e.closest('#hst-dirty')) return;"
-                              " var r = e.getBoundingClientRect(); if (!r.width || !r.height) return;"
-                              " if (r.bottom > b.top && r.top < b.bottom && r.right > b.left && r.left < b.right)"
-                              " out.push((e.id || e.name || e.tagName) + ''); }); return out;")
-            self.assertEqual(covered, [], f"@{w}: the bar covers a control")
+            covered = self.js("var b = document.getElementById('hst-dirty').getBoundingClientRect(),"
+                              " e = document.getElementById('dw-volume').getBoundingClientRect();"
+                              " return e.bottom > b.top && e.top < b.bottom && e.right > b.left && e.left < b.right;")
+            self.assertFalse(covered, f"@{w}: the bar covers the volume box")
             self.check("settings-bar-volume", w)
+            self.assert_bar_clears_the_end("settings-bar-volume-end", w)
 
     def test_settings_no_speaker_warning(self):
         self.prefs(speakers=[])
